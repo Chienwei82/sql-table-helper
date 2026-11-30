@@ -14,6 +14,7 @@ talking to the database:
   flashing the wrong table (FR-3.9).
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
@@ -33,6 +34,12 @@ if TYPE_CHECKING:  # pragma: no cover - import cycle broken at runtime
 __all__ = ["AppScreen", "ModalScreenBase", "WorkResult", "app_services", "owning_app"]
 
 T = TypeVar("T")
+
+#: Worker failures land here as well as on screen (DESIGN §12): the toast vanishes
+#: with the session, the log line does not. The message is the sanitized exception
+#: text — the same one the user sees (S-sec-4) — plus the traceback at DEBUG level
+#: for field diagnosis.
+logger = logging.getLogger(f"{__package__}.screen")
 
 #: Result type of a modal screen (what ``dismiss`` hands back).
 ModalResult = TypeVar("ModalResult")
@@ -250,6 +257,8 @@ class AppScreen(Screen[None]):
             except Exception as exc:  # user-facing error, never a crash (DESIGN §12)
                 if generation != self._generation:
                     return  # stale: a newer operation owns the UI now
+                logger.warning("worker '%s' failed: %s: %s", busy_message, type(exc).__name__, exc)
+                logger.debug("worker '%s' traceback", busy_message, exc_info=exc)
                 if on_error is not None:
                     on_error(exc)
                 else:

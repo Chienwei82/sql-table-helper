@@ -292,3 +292,71 @@ def test_print_config_dir_does_not_launch_the_tui(
     monkeypatch.setattr(cli, "MssqlManagerApp", explode)
     assert cli.main(["--print-config-dir"]) == 0
     assert launched is False
+
+
+# -- the --profile / --debug flags and the verify command -----------------------
+
+
+def test_session_flags_parse() -> None:
+    """``--profile``, ``--debug`` and ``--read-only`` coexist on the TUI path."""
+    args = cli.build_parser().parse_args(["--profile", "prod-erp", "--debug", "--read-only"])
+    assert args.profile == "prod-erp"
+    assert args.debug is True
+    assert args.read_only is True
+
+
+def test_verify_requires_a_profile() -> None:
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["verify"])
+
+
+async def test_verify_reports_what_is_reachable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fake_profile: ConnectionProfile,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The health check: one ``ok:`` line, exit code 0, connection closed behind it."""
+    provider = FakeProvider([COUNTRY])
+    _patch_inspect(monkeypatch, tmp_path, fake_profile, provider, None)
+    code = await cli._run_verify(argparse.Namespace(profile="fake-profile"))
+    assert code == 0
+    output = capsys.readouterr().out
+    assert output.startswith("ok:")
+    assert "databases" in output
+    assert "tables" in output
+
+
+def test_main_verify_reports_a_missing_profile_as_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A verify that cannot connect must fail the script, not print "ok"."""
+    monkeypatch.setenv("MSSQL_MANAGER_CONFIG_DIR", str(tmp_path))
+    code = cli.main(["verify", "missing"])
+    assert code == 1
+    assert "error:" in capsys.readouterr().err
+
+
+async def test_verify_without_a_stored_password_exits_2(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """SQL auth with no keyring secret and no prompt available is a distinct failure."""
+    sql_profile = ConnectionProfile(
+        name="sql-profile",
+        provider="fake",
+        host="localhost",
+        database="test",
+        auth=AuthMode.SQL,
+        username="sa",
+        secret_ref="sql-profile@localhost",
+    )
+    provider = FakeProvider([COUNTRY])
+    _patch_inspect(monkeypatch, tmp_path, sql_profile, provider, None)
+    # No keyring secret and an empty interactive answer: the only way "no password
+    # available" can be reached from a script.
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "")
+    code = await cli._run_verify(argparse.Namespace(profile="sql-profile"))
+    assert code == 2
+    assert "no password available" in capsys.readouterr().err

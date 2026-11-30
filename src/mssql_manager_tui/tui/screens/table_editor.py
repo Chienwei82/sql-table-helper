@@ -535,6 +535,18 @@ class TableEditorScreen(EditorSqlMixin, EditorApplyMixin, ClipboardMixin, AppScr
         if confirmed:
             self.pop()
 
+    def unsaved_changes_summary(self) -> str | None:
+        """What is staged and unapplied, for the app-level exit guards.
+
+        ``escape`` asks its own question on this screen; ``ctrl+q`` and the palette's
+        "Connections" live on the app and discard every screen at once, so the app
+        asks each screen it is about to discard. ``None`` means nothing to protect.
+        """
+        changes = self._changes
+        if changes is None or changes.is_empty:
+            return None
+        return changes.summary
+
     def action_toggle_inspector(self) -> None:
         """Collapse/expand the inspector panel (``F2``)."""
         self._inspector_collapsed = not self._inspector_collapsed

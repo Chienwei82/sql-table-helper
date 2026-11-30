@@ -8,7 +8,7 @@ own. Themes are registered here, switched at runtime with ``ctrl+t`` and persist
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Protocol, runtime_checkable
 
 from textual.app import App
 from textual.binding import Binding, BindingType
@@ -34,10 +34,22 @@ from ..storage import (
 )
 from .commands import ActionProvider
 from .keymap import Keymap, load_keymap, write_template
-from .screens import ConnectionsScreen, HelpScreen
+from .screens import ConfirmScreen, ConnectionsScreen, HelpScreen
 from .theme import SEMANTIC_ROLES, THEMES, load_theme, next_theme, register_themes
 
 __all__ = ["AppServices", "MssqlManagerApp"]
+
+
+@runtime_checkable
+class _UnsavedWork(Protocol):
+    """A screen holding staged, unapplied work the app must confirm before discarding.
+
+    Structural (not inherited) on purpose: the app layer stays decoupled from the
+    concrete screens, and any screen that starts holding unsaved work — today only
+    :class:`~tui.screens.TableEditorScreen` — opts in by implementing this.
+    """
+
+    def unsaved_changes_summary(self) -> str | None: ...
 
 
 class AppServices:
@@ -120,6 +132,7 @@ class MssqlManagerApp(App[None]):
         read_only: bool = False,
         audit_log: AuditLog | None = None,
         keybindings: Path | None = None,
+        profile: str | None = None,
     ) -> None:
         """Create the app, wiring up services.
 
@@ -133,12 +146,16 @@ class MssqlManagerApp(App[None]):
                 locked, so the posture is the one the process was started in.
             audit_log: Apply audit log override (tests write to a temp file).
             keybindings: ``keybindings.toml`` override (tests / portable setups).
+            profile: ``--profile``: connect to this saved profile on startup; the
+                connections screen reports and stays when the name is unknown — a
+                bad preference must not stop the app.
         """
         super().__init__()
         self.settings_store = settings if settings is not None else SettingsStore()
         self._settings: Settings = self._load_settings()
         self._settings_error: str | None = None
         self._read_only_requested = read_only
+        self._startup_profile = profile
         # A commented template is written next to the other config files the first time
         # the app runs, so the keybinding format is discoverable without a manual. A
         # user's edits are never overwritten: write_template returns early if the file
@@ -246,7 +263,15 @@ class MssqlManagerApp(App[None]):
         register_themes(self)
         self.theme = load_theme(self.settings_store, self._forced_theme)
         self.sub_title = self._subtitle()
-        self.push_screen(ConnectionsScreen())
+        connections = ConnectionsScreen()
+        self.push_screen(connections)
+        if self._startup_profile is not None:
+            # ``--profile``: hand the name to the screen that owns the connect flow,
+            # so the database picker, the safety posture and every error path are the
+            # ones the user would have driven by hand — one code path (DESIGN §13.3).
+            # Queued on the screen's own pump: at app-mount time it has not composed
+            # yet, and the failure toast of an unknown profile needs its status line.
+            connections.call_next(connections.connect_to_profile_name, self._startup_profile)
         if self._settings_error is not None:
             self.notify(
                 f"settings.toml could not be read ({self._settings_error}); defaults are in use",
@@ -261,8 +286,67 @@ class MssqlManagerApp(App[None]):
             await self.connection.disconnect()
 
     async def action_quit(self) -> None:
-        """Disconnect, then quit — never leave a driver handle behind."""
+        """Disconnect, then quit — never leave a driver handle behind.
+
+        Staged, unapplied work would die with the session, so it is confirmed first
+        (DESIGN §9.2): quitting from a dirty editor asks, exactly like ``escape``
+        does when leaving the table. A clean editor — and the connections screen —
+        still quits with no dialog in the way.
+        """
+        if not self._confirm_discarding_staged_work("Quit"):
+            return
         self._quitting = True
+        await self.connection.disconnect()
+        self.exit()
+
+    def _confirm_discarding_staged_work(self, verb: str) -> bool:
+        """Ask before an action would throw away staged work; ``True`` = proceed.
+
+        ``action_quit`` and ``action_go_home`` both wipe the whole screen stack, and
+        with it the editor's staging buffer. The question is asked through the same
+        ``ConfirmScreen`` every other guarded action uses, and pressing the guarded
+        key again while the dialog is open is a no-op rather than a second dialog.
+        """
+        if isinstance(self.screen, ConfirmScreen):
+            return False
+        for screen in reversed(self.screen_stack):
+            if not isinstance(screen, _UnsavedWork):
+                continue
+            summary = screen.unsaved_changes_summary()
+            if summary is None:
+                continue
+            self.push_screen(
+                ConfirmScreen(
+                    f"{summary} are staged and have not been applied.\n"
+                    f"{verb} anyway? They will be lost.",
+                    title="Unsaved changes",
+                ),
+                self._on_discard_confirmed(verb),
+            )
+            return False
+        return True
+
+    def _on_discard_confirmed(self, verb: str) -> Callable[[bool | None], None]:
+        """Build the confirm callback: only on ``y`` does the guarded action run."""
+        if verb == "Quit":
+
+            def quit_if_confirmed(confirmed: bool | None) -> None:
+                if confirmed:
+                    self._quitting = True
+                    # call_next schedules a coroutine onto the message pump (the same
+                    # move the palette uses), keeping the shutdown off the caller.
+                    self.call_next(self._disconnect_and_exit)
+
+            return quit_if_confirmed
+
+        def leave_if_confirmed(confirmed: bool | None) -> None:
+            if confirmed:
+                self._pop_to_connections()
+
+        return leave_if_confirmed
+
+    async def _disconnect_and_exit(self) -> None:
+        """Close the driver handle, then end the app — the confirmed quit path."""
         await self.connection.disconnect()
         self.exit()
 
@@ -273,8 +357,24 @@ class MssqlManagerApp(App[None]):
         self._refresh_chrome()
 
     def action_go_home(self) -> None:
-        """Return to the connection list, resetting the screen stack."""
-        while len(self.screen_stack) > 1:
+        """Return to the connection list, resetting the screen stack.
+
+        Popping every screen discards the editor's staging buffer with it, so the
+        same guard as quitting applies (see ``_confirm_discarding_staged_work``).
+        """
+        if not self._confirm_discarding_staged_work("Leave"):
+            return
+        self._pop_to_connections()
+
+    def _pop_to_connections(self) -> None:
+        """Unwind the stack to the connections list — never past it.
+
+        The stack begins on Textual's own ``_default`` screen (the app's first screen
+        is *pushed on top of it*), so the old "pop while more than one remains"
+        stranded the user on that empty base instead of the connections list. Stopping
+        at the screen type is the goal stated out loud: the connection list is home.
+        """
+        while len(self.screen_stack) > 1 and not isinstance(self.screen, ConnectionsScreen):
             self.pop_screen()
 
     def go_home(self) -> None:

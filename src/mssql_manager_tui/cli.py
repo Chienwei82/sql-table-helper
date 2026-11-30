@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import getpass
 import sys
+import time
 from collections.abc import Sequence
 
 from rich.console import Console, Group
@@ -16,11 +17,13 @@ from rich.table import Table as RichTable
 
 from . import __version__
 from .domain import AuthMode, Database, Table, TableSummary
+from .infra.logging import setup_logging
 from .providers import get_provider
 from .storage import (
     ProfileStore,
     config_dir,
     default_secret_store,
+    log_file_path,
     migrate_legacy_config,
     resolve_password,
 )
@@ -51,6 +54,23 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--profile",
+        metavar="NAME",
+        help=(
+            "connect to this saved profile on startup instead of opening the "
+            "connection list; a profile without a default database still offers "
+            "the picker (DESIGN §13.3)"
+        ),
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help=(
+            "write verbose diagnostic output to the rotating log (app.log in the "
+            "platform log directory) — never SQL values, never credentials (S-sec-3)"
+        ),
+    )
+    parser.add_argument(
         "--print-config-dir",
         action="store_true",
         help=(
@@ -65,8 +85,9 @@ def build_parser() -> argparse.ArgumentParser:
         "inspect",
         help="print the metadata of one table (schema.table) as a Rich table",
         description=(
-            "Temporary M2 developer command: connect using a stored profile and print "
-            "the introspected metadata of <schema>.<table>."
+            "Connect using a stored profile and print the introspected metadata of "
+            "<schema>.<table> — the scriptable, no-TUI way to check what the catalog "
+            "reader sees."
         ),
     )
     inspect.add_argument("profile", help="name of a profile in profiles.toml")
@@ -81,6 +102,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="list the databases visible to the login and exit",
     )
+
+    verify = subparsers.add_parser(
+        "verify",
+        help="connect with a profile and report what is reachable (smoke check)",
+        description=(
+            "Connect using a stored profile, count the visible databases and the "
+            "tables of the current one, print a one-line summary and exit 0. Any "
+            "failure prints ``error:`` on stderr and exits 1 — a health check "
+            "scripts and CI gates can rely on."
+        ),
+    )
+    verify.add_argument("profile", help="name of a profile in profiles.toml")
     return parser
 
 
@@ -261,6 +294,38 @@ async def _run_inspect(args: argparse.Namespace) -> int:
         await provider.disconnect(conn)
 
 
+async def _run_verify(args: argparse.Namespace) -> int:
+    """Connect, count what is reachable, and say so in one line (exit 0 or raise)."""
+    store = ProfileStore()
+    profile = store.get(args.profile)
+    provider = get_provider(profile.provider)
+
+    password: str | None = None
+    if profile.auth is AuthMode.SQL:
+        password = resolve_password(default_secret_store(), profile, prompt=getpass.getpass)
+        if password is None:
+            print(
+                f"error: no password available for profile {profile.name!r} "
+                "(store it in the OS keyring or run interactively)",
+                file=sys.stderr,
+            )
+            return 2
+
+    started = time.perf_counter()
+    conn = await provider.connect(profile, password)
+    try:
+        databases = len(await provider.list_databases(conn))
+        tables = len(await provider.list_tables(conn))
+    finally:
+        await provider.disconnect(conn)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    print(
+        f"ok: {conn.server}/{conn.database} · {databases} databases · "
+        f"{tables} tables · {elapsed_ms} ms"
+    )
+    return 0
+
+
 def _migrate_config_on_startup() -> None:
     """Carry a pre-rename config directory forward, once, silently on failure.
 
@@ -276,6 +341,19 @@ def _migrate_config_on_startup() -> None:
         print(f"migrated configuration into {migrated}", file=sys.stderr)
 
 
+def _setup_file_logging(debug: bool) -> None:
+    """Attach the rotating redacted log; a broken log location is a warning, not a stop.
+
+    The same rule as a malformed keybindings.toml: an optional capability must never
+    keep the app from starting, so the failure is reported on stderr and the session
+    runs unlogged (DESIGN §12 — the log is diagnostic, not a dependency).
+    """
+    try:
+        setup_logging(log_file_path(), debug=debug)
+    except Exception as exc:
+        print(f"warning: file logging unavailable ({exc})", file=sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments, then run the requested command (default: the TUI)."""
     args = build_parser().parse_args(argv)
@@ -283,12 +361,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.print_config_dir:
         print(config_dir())
         return 0
+    _setup_file_logging(args.debug)
+    if args.command == "verify":
+        try:
+            return asyncio.run(_run_verify(args))
+        except Exception as exc:  # user-facing CLI error, no traceback
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
     if args.command == "inspect":
         try:
             return asyncio.run(_run_inspect(args))
         except Exception as exc:  # user-facing CLI error, no traceback
             print(f"error: {exc}", file=sys.stderr)
             return 1
-    app = MssqlManagerApp(read_only=args.read_only)
+    app = MssqlManagerApp(read_only=args.read_only, profile=args.profile)
     app.run()
     return 0

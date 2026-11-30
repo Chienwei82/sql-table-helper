@@ -1,6 +1,6 @@
 # DESIGN — mssql-manager-tui
 
-Status: **v0.4 — M1–M4 implemented** (see [PROGRESS.md](PROGRESS.md) for live status)
+Status: **v0.5 — post-M8, verified against the implementation** (see [PROGRESS.md](PROGRESS.md) for live status)
 Companion document: [SPEC.md](SPEC.md) (requirements, milestones, open questions).
 
 > **Tooling: this project uses `uv`.** Every command below is a `uv` command — do not
@@ -535,15 +535,23 @@ class SecretStore(Protocol):
 - Integrated auth: no secret object exists at all; connection string uses
   `Trusted_Connection=yes` / `Authentication=ActiveDirectoryIntegrated` (per options).
 
-### 8.2 Redaction (infra/logging.py)
+### 8.2 Redaction (infra/logging.py) — implemented
 
-- One `RedactingFilter` on every handler; applies regexes to the *formatted message and args*:
-  `(?i)(password|pwd|pwd=)=[^;\s]+`, `(?i)uid=[^;]+`, `Trusted_Connection=[^;]+`, plus a
-  dynamic mask for the actual password string of the active session (belt and braces).
+- One `RedactingFilter` on the app's only file handler; it redacts the *formatted*
+  message (patterns below) and writes the result back with the args cleared, so no
+  later handler can re-format around raw args:
+  `(?i)(password|pwd)=…` (including ODBC brace-quoted `{…}` values — the shape whose
+  `;`-bearing tail once leaked), `(?i)uid=…`/`User Id=…`, `Trusted_Connection=…`,
+  plus a **dynamic mask** for the live session's literal password, applied first and
+  shape-blind (DESIGN §8.2's "belt and braces").
 - A `sanitize_connection_string()` helper is the only function allowed to see a full
   connection string; it returns `Driver=…;Server=…;Database=…;UID=…;PWD=***`.
 - Exceptions crossing into the TUI pass through `infra.errors.user_message()` which redacts
   the same patterns; raw tracebacks go only to the log file (already redacted).
+- The logger namespace (`mssql_manager_tui`) carries an import-time `NullHandler`
+  (no "handler of last resort" on raw stderr) and, once configured, does not
+  propagate to the host process's root handlers — surroundings must never decide
+  whether redaction runs.
 - Tests: unit tests feed known-secret strings through logging, exceptions, and the preview
   pipeline and assert the secret never appears in captured output (SPEC S-sec-3).
 
@@ -601,29 +609,24 @@ per-screen generation counter drops stale worker results (FR-3.9).
 └──────────────────────────────────────────────────────────────┘
 ```
 
-### 9.2 Keybindings (v1)
+### 9.2 Keybindings
 
-| Keys | Action |
-|---|---|
-| `?` | help / keybinding reference |
-| `q`, `ctrl+c` | quit (confirm if pending changes exist) |
-| `ctrl+k` / `f4` | command palette / table picker |
-| arrows, `hjkl`, `tab` | navigate cells |
-| `shift+arrows`, `v` (toggle), mouse drag | selection |
-| `enter`, `dblclick` | edit cell (staged) |
-| `ins`, `ctrl+ins` | stage new row / stage delete row |
-| `ctrl+z` | revert focused change; `ctrl+shift+z`? → discard all (with confirm) |
-| `ctrl+c` (no selection conflict: `y` in visual) | copy cell/row/selection as TSV |
-| `ctrl+v` | paste (cell / fill / insert rows per FR-4) |
-| `p` | cycle copy format TSV→CSV→JSON |
-| `ctrl+enter` / `a` | apply (confirmation dialog) |
-| `ctrl+shift+x` | discard all staged changes (confirm) |
-| `i` | toggle inspector; `s` toggle SQL preview panel |
-| `r` | refresh rows (keeps staging; conflicts flagged) |
-| `F5` | read-only mode toggle (S-9) |
+The authoritative binding list lives in the application itself, rendered by `F1` from
+`tui/keybindings.py` — one registry that the help screen, the footer and the command
+palette all read. `tests/unit/tui/test_keybindings.py` fails if the registry drifts
+from the widgets' real `BINDINGS`, so a table here could only ever be a slowly-wrong
+copy (the v0.4 table below *was* one: it named `ctrl+k` for the palette and `q` for
+quit, neither of which survived M3).
 
-(Exact bindings finalized in M1's help overlay; the table is the working contract for Pilot
-tests.)
+With `keybindings.toml` a user may move any documented action; unknown action names and
+malformed TOML are warnings, and the defaults are kept — an optional preferences file
+must never stop the app.
+
+The one design rule about bindings that is not visual: **leaving is always allowed,
+never silent.** When the staging area is not empty, `escape` (leave this table) and
+`ctrl+q` / the palette's "Connections" (discard the whole stack) all ask through the
+same `ConfirmScreen`, naming the pending counts — a tool whose promise is that staged
+work cannot vanish must not lose it to a stray chord.
 
 ### 9.3 Workers & reactivity
 
@@ -758,11 +761,14 @@ Principles:
   translate driver exceptions at the boundary. The TUI never sees raw `pyodbc.Error`.
 - Each screen implements the four UI states (§9.3); errors render as a dismissible toast +
   status-bar entry with a retry action where meaningful (connect, fetch, apply).
-- Logging: single app log (`platformdirs` user log dir, 0600, rotating), `INFO` default,
-  `--debug` CLI flag → `DEBUG` (SQL text logged *parameterized only*, values at DEBUG are
-  redacted per §8.2 unless `--debug-sql-values` is passed — never passwords either way).
-- Apply results and failures are recorded in the log with statement counts, durations and the
-  failing statement index — correlatable with the on-screen preview.
+- Logging (implemented, `infra/logging.py`): one rotating file (`app.log` in the
+  platformdirs user log dir, 1 MiB × 5 backups, `0600`, created with the mode rather
+  than chmod-ed after), every record through the `RedactingFilter` (§8.2). `INFO`
+  default, `--debug` → `DEBUG` (`--debug-sql-values` deliberately **not** implemented:
+  SQL values are simply never logged, at any level). A broken log location is a stderr
+  warning, never a startup failure.
+- The Apply audit trail is the *audit log* (§8, `storage/audit.py`), a separate, deliberate
+  record: this log is diagnostic; that one is the compliance record.
 
 ## 13. Configuration, dependencies & CLI
 
@@ -812,9 +818,14 @@ rowcount_advisory_above = 50000
 
 ### 13.3 CLI
 
-`mssql-manager-tui [--profile NAME] [--read-only] [--debug] [--debug-sql-values]
-[--version]` — no flags launches the Home screen. `--read-only` forces S-9 globally for the
-session (useful when demoing against production).
+`mssql-manager-tui [--profile NAME] [--read-only] [--debug] [--version]
+[--print-config-dir]` — no flags launches the Home screen. `--read-only` forces S-9
+globally for the session (useful when demoing against production); `--profile NAME`
+connects to a saved profile at startup through the same flow `enter` drives (unknown
+name: warning, normal start); `--debug` raises the log level (§12). Subcommands:
+`verify <profile>` (connect → one `ok:` line → exit 0, or `error:` → exit 1; the
+scriptable smoke check) and `inspect <profile> <schema.table> [--list |
+--databases]` (metadata as Rich tables, no TUI).
 
 ## 14. Summary & next steps
 
@@ -823,12 +834,11 @@ session (useful when demoing against production).
 - DESIGN.md (this file): layers, folder layout, domain model, provider + dialect Protocols,
   SQL generation, change tracking/Apply algorithm, security design, TUI design, verified tech
   choices with the pyodbc/mssql-python wheel report, testing, errors/logging, config.
-- **Status: M1–M4 are implemented** (M4 = the read-only grid and the schema inspector:
-  `services/data.py` for paging, `services/inspector.py` for the warnings/badges/detail
-  model, `services/validation.py` for live cell validation, `tui/widgets/data_grid.py` and
-  `tui/widgets/inspector.py` for the split view). Milestone-by-milestone status lives in
+- **Status: all eight milestones (M1–M8) are implemented** — the design was verified
+  against the code as of v0.5, and §9.2/§12/§13.3 say so where a promise is now a
+  shipped behaviour. Milestone-by-milestone status lives in
   [PROGRESS.md](PROGRESS.md), which is updated and committed at the end of each milestone
-  (see §15). Next up: M5 (edit & stage changes).
+  (see §15).
 
 ---
 

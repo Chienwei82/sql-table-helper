@@ -11,7 +11,7 @@ import os
 import shutil
 from pathlib import Path
 
-from platformdirs import user_config_path
+from platformdirs import user_config_path, user_log_path
 
 __all__ = [
     "APP_NAME",
@@ -25,6 +25,7 @@ __all__ = [
     "config_dir",
     "keybindings_path",
     "legacy_config_dirs",
+    "log_file_path",
     "migrate_legacy_config",
     "profiles_path",
     "settings_path",
@@ -136,6 +137,19 @@ def audit_log_path() -> Path:
     *which profile* wrote to which server, which is user data, not machine state.
     """
     return config_dir() / "audit.log.jsonl"
+
+
+def log_file_path() -> Path:
+    """Path of the rotating diagnostic log (``app.log``, DESIGN §12 and §8.2).
+
+    The platformdirs *user log* directory, because a log is machine-local state the
+    user does not edit — unlike everything else in this module, which they do. The
+    config-dir override still applies, redirected into that directory: it is how
+    tests and portable setups pin every file the app writes to one place.
+    """
+    if os.environ.get(CONFIG_DIR_ENV):
+        return config_dir() / "app.log"
+    return Path(user_log_path(APP_NAME, appauthor=False)) / "app.log"
 
 
 def keybindings_path() -> Path:

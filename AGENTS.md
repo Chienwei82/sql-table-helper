@@ -82,7 +82,7 @@ Full narrative: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The order is a
 | `storage/` | profiles.toml, settings.toml, keyring secrets, audit log | import `tui`; touch a database |
 | `services/` | orchestration and **all decisions** | import `tui` |
 | `tui/` | screens, widgets, theme, keybindings | contain SQL strings or file I/O |
-| `infra/` | clipboard backends, error translation | know about the domain |
+| `infra/` | clipboard backends, error translation, the redacting rotating log | know about the domain |
 
 ### Decisions belong in pure functions
 

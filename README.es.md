@@ -217,7 +217,7 @@ uv run mssql-manager-tui   # iniciar la TUI (salir: ctrl+q)
 | `f5` | tabla | alternar el modo de solo lectura para esta sesión |
 | `ctrl+t` | en cualquier sitio | cambiar de tema (persistido en `settings.toml`) |
 | `esc` | en cualquier sitio | retroceder un nivel |
-| `ctrl+q` | en cualquier sitio | salir (primero se cierra la conexión) |
+| `ctrl+q` | en cualquier sitio | salir — pregunta primero si hay cambios en preparación, luego cierra la conexión |
 
 El pie de página solo lista el camino CRUD (editar / fila nueva / borrar / deshacer /
 copiar / pegar / confirmar) — un pie que lista treinta teclas no enseña ninguna de ellas.
@@ -543,20 +543,30 @@ con `MSSQL_SA_PASSWORD`), base de datos `MssqlManagerSample`.
 
 Ejecutar pyodbc en Linux necesita además `unixODBC` y el Microsoft ODBC Driver 18.
 
-## `inspect` — verificar la introspección desde la terminal
+## `inspect` y `verify` — la terminal, sin TUI
 
-Un comando temporal del Hito 2 que imprime los metadatos introspeccionados como tablas
-Rich, para que puedas comprobar la capa `sys.*` sin lanzar la TUI:
+Dos comandos pensados para scripts, para cuando la TUI no es la herramienta adecuada:
 
 ```bash
-uv run mssql-manager-tui inspect <profile> dbo.Region     # metadatos completos
+uv run mssql-manager-tui verify <profile>                 # chequeo de salud: una línea "ok:", exit 0/1
+uv run mssql-manager-tui inspect <profile> dbo.Region     # metadatos completos, tablas Rich
 uv run mssql-manager-tui inspect <profile> x --list       # tablas + recuentos de filas
 uv run mssql-manager-tui inspect <profile> x --databases  # bases de datos
 ```
 
-Resuelve la contraseña desde el keyring, preguntando si hace falta. Se espera que este
-comando se reescriba o se elimine: el inspector de la TUI muestra los mismos metadatos de
-forma interactiva.
+`verify` conecta con el perfil guardado, cuenta las bases de datos alcanzables y las
+tablas de la actual, imprime `ok: server/db · N bases de datos · M tablas · K ms` y
+termina con código 0 — o imprime `error:` en stderr y termina con 1. Es el chequeo de
+humo para scripts y para CI. `inspect` imprime los metadatos introspeccionados: el
+mismo lector de catálogo que el inspector de la TUI, en un formato amable con las
+tuberías.
+
+Ambos resuelven la contraseña desde el keyring, preguntando si hace falta (pero un
+script no tiene prompt: guarda el secreto primero). La ruta TUI también gana dos
+flags: `mssql-manager-tui --profile <nombre>` conecta directamente con un perfil
+guardado al arrancar, y `--debug` escribe diagnósticos verbosos en un log rotativo y
+redactado (`app.log`, en el directorio de logs de la plataforma — nunca valores SQL,
+nunca credenciales).
 
 ## Estructura
 
@@ -572,7 +582,7 @@ src/mssql_manager_tui/
                catálogo, paginación, preparación, validación, política de seguridad, vista
                previa del SQL, vistas de celda, portapapeles
   tui/         aplicación Textual: screens/, widgets/, theme.py, keybindings.py, keymap.py
-  infra/       backends de portapapeles y traducción de errores
+  infra/       backends de portapapeles, traducción de errores, el log de la app con redacción
 docs/          ARCHITECTURE.md, ADDING_A_PROVIDER.md, screenshots/ (SVG generados)
 scripts/       build_standalone.py (compilación opcional de un solo archivo)
 tests/
@@ -592,6 +602,7 @@ uv run pytest tests/unit -q      # rápido: sin terminal, sin base de datos
 uv run pytest --cov=mssql_manager_tui --cov-report=term-missing
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                      # estricto, src + tests
+uv run lint-imports              # la estratificación, como contrato ejecutable
 ```
 
 Las capas se prueban deliberadamente de forma desigual: las decisiones (seguridad,
@@ -632,7 +643,6 @@ completitud:
 - **No se admite la importación de `.xlsx` de Excel.** Sí la importación de archivos CSV y
   JSON, a través del mismo analizador y vista previa que un pegado desde el portapapeles.
   El `.xlsx` en sí no se lee — el CSV exportado desde Excel funciona.
-- **`inspect` es un comando temporal de desarrollo** y se reescribirá o se eliminará.
 - **La migración del cambio de nombre es una copia, no un movimiento, y las contraseñas no
   se migran.** Un directorio `~/.config/mssql-manager-tui` existente se copia al nuevo
   `mssql-manager-tui` en el primer arranque — solo para rellenar huecos: un archivo que ya
