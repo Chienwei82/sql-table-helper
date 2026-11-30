@@ -20,6 +20,7 @@ class AuthMode(Enum):
 
     SQL = "sql"  # username + password (secret via SecretStore)
     INTEGRATED = "integrated"  # Windows integrated auth; no secret
+    ENTRA = "entra"  # Microsoft Entra ID (Azure AD) password auth; username + password
 
 
 class Environment(Enum):
@@ -84,12 +85,19 @@ class ConnectionOptions:
     connect_timeout_s: int = 5
     driver: str = "ODBC Driver 18 for SQL Server"
     application_intent: str | None = None
+    #: Which driver library the mssql provider uses: ``pyodbc`` (default, needs the
+    #: system ODBC driver manager) or ``mssql-python`` (the ``mssql-alt`` extra; DDBC
+    #: based, no driver manager). Both speak the same DB-API and the same connection
+    #: string, so this is the only difference the provider has to know about.
+    backend: str = "pyodbc"
 
     def __post_init__(self) -> None:
         if not self.driver:
             raise ValueError("driver must not be empty")
         if self.connect_timeout_s <= 0:
             raise ValueError("connect_timeout_s must be > 0")
+        if self.backend not in {"pyodbc", "mssql-python"}:
+            raise ValueError(f"backend must be 'pyodbc' or 'mssql-python', got {self.backend!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +140,7 @@ class ConnectionProfile:
             raise ValueError(f"port must be in 1..65535, got {self.port}")
         if self.database is not None:
             validate_identifier(self.database, kind="database name")
-        if self.auth is AuthMode.SQL and not self.username:
+        if self.auth in (AuthMode.SQL, AuthMode.ENTRA) and not self.username:
             raise ValueError("username is required for SQL authentication")
         if self.secret_ref is not None:
             validate_identifier(self.secret_ref, kind="secret reference")

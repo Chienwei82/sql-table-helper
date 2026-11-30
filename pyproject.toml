@@ -32,6 +32,14 @@ dependencies = [
 # pyperclip is a better clipboard backend than the platform commands where it is
 # available; the app works without it (see the fallback chain in the README).
 clipboard = ["pyperclip>=1.9"]
+# The PostgreSQL provider. psycopg is imported lazily, so the base install stays
+# SQL-Server-only; install this extra to add the second DBMS.
+postgres = ["psycopg[binary]>=3.2"]
+# The alternative SQL Server driver (OQ-1): DDBC-based, no system driver manager.
+# Selected per profile ("Driver backend" in the profile editor).
+mssql-alt = ["mssql-python>=1.19"]
+# .xlsx import. openpyxl is imported lazily; CSV/TSV/JSON import works without it.
+excel = ["openpyxl>=3.1"]
 # Only needed to run scripts/build_standalone.py; the app itself never imports it.
 standalone = ["pyinstaller>=6.11"]
 
@@ -55,6 +63,8 @@ dev = [
     "mypy>=1.19",
     "pytest-textual-snapshot>=1.0.0",
     "import-linter>=2.3",
+    # The .xlsx tests build real workbooks; the app itself imports openpyxl lazily.
+    "openpyxl>=3.1",
 ]
 
 [build-system]

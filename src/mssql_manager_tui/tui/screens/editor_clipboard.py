@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 from textual.coordinate import Coordinate
-from textual.events import Paste
+from textual.events import MouseDown, MouseMove, MouseUp, Paste
 
 from ...domain.catalog import Column, Table
 from ...services.changes import ChangeService
@@ -78,6 +78,7 @@ class ClipboardMixin(_EditorBase):
         _copy_scope: str
         _copy_format: str
         _selection_anchor: Coordinate | None
+        _dragging_selection: bool
         _export_columns: tuple[Column, ...]
 
         @property
@@ -155,6 +156,54 @@ class ClipboardMixin(_EditorBase):
         """Drop the selection (``ctrl+escape``)."""
         self._selection_anchor = None
         self.refresh_hints()
+
+    # -- mouse selection (drag) ------------------------------------------------
+
+    def _cell_under_mouse(self) -> Coordinate | None:
+        """The grid cell under the pointer, from the grid's own hover tracking.
+
+        ``hover_coordinate`` is the DataTable's public reactive, updated by the grid on
+        every mouse move — using it keeps the pixel-to-cell mapping the grid's own,
+        including scrolling and fixed columns, instead of duplicating that math here.
+        """
+        coordinate = self.grid.hover_coordinate
+        if coordinate is None or not self.grid.is_valid_coordinate(coordinate):
+            return None
+        return coordinate
+
+    def on_mouse_down(self, event: MouseDown) -> None:
+        """Start a drag selection: the cell under the pointer becomes the anchor.
+
+        The same state ``shift+arrow`` drives (``_selection_anchor`` + the grid cursor),
+        so copy, fill and the paste anchor see one selection model whichever input
+        created it. DataTable's own click-to-focus still runs first (the event bubbles
+        from the grid); this only adds the anchor and the drag flag.
+        """
+        if event.button != 1:
+            return
+        cell = self._cell_under_mouse()
+        if cell is None:
+            return
+        event.stop()
+        self._selection_anchor = cell
+        self.grid.cursor_coordinate = cell
+        self._dragging_selection = True
+
+    def on_mouse_move(self, event: MouseMove) -> None:
+        """Extend the selection while the button is held (the live end is the cursor)."""
+        if not self._dragging_selection or event.button != 1:
+            return
+        cell = self._cell_under_mouse()
+        if cell is None:
+            return
+        event.stop()
+        self.grid.cursor_coordinate = cell
+
+    def on_mouse_up(self, event: MouseUp) -> None:
+        """End the drag; the selection stays, exactly as after ``shift+arrow``."""
+        if event.button != 1:
+            return
+        self._dragging_selection = False
 
     # -- copy ----------------------------------------------------------------
 

@@ -9,6 +9,67 @@ Legend: ✅ done · 🔶 partial · ⛔ not started · 🚧 in progress
 
 ## Current state
 
+**Roadmap round 2026-11-30 (branches `feat/reliability-round` → `feat/roadmap-b-c-d-e`):
+Pistas B and C are done; D and E are next.**
+
+- **B — release & CI infrastructure.** The five gates run on Ubuntu, macOS and Windows
+  (the clipboard tests inject their tool lookup; the two POSIX file-mode tests skip
+  themselves on win32; the SVG snapshots run on Linux only because they bake in font
+  rendering). A nightly workflow runs the live suite against the same compose stack a
+  developer uses. `publish.yml` publishes to PyPI from `v*` tags via trusted publishing,
+  and `CHANGELOG.md` (Keep a Changelog) carries the 1.0.0 notes.
+- **C — the PostgreSQL provider**, the second `DatabaseProvider` and the proof that
+  `docs/ADDING_A_PROVIDER.md` is a recipe rather than a design:
+  `providers/postgres/` = dialect (`%s` placeholders, `"` quoting, backslash LIKE
+  escaping, `INSERT … ON CONFLICT` upsert, `RETURNING`), connection (psycopg behind the
+  `postgres` extra, lazy import, single worker thread, autocommit), metadata
+  (`pg_catalog`/`information_schema` queries + pure mappers — identity columns,
+  generated columns, FK/trigger/check introspection) and provider (the shared
+  `sqlgen` pipeline: one-transaction Apply, 0-row conflict detection, rollback).
+  37 new tests (dialect + provider with a fake psycopg + registry); the profile
+  editor's Provider field already accepted `postgres`, so no UI change was needed.
+  Known gaps documented in the README: no rowversion (compare-all concurrency) and no
+  IDENTITY_INSERT equivalent.
+- **D — the driver/auth/import round.** The mssql provider takes a per-profile driver
+  backend (`pyodbc` default, `mssql-python` via the new `mssql-alt` extra — the same
+  connection string and DB-API, `setautocommit(True)` for the DDBC driver, `.sqlstate`
+  read from the exception when the driver exposes it). `AuthMode.ENTRA` renders
+  `authentication=ActiveDirectoryPassword` with username+password (keyring-backed like
+  SQL auth). `.xlsx` import reads the first worksheet through openpyxl (new `excel`
+  extra, lazy import, `TransferError` naming the extra when absent) and feeds the same
+  TSV parser — a file and a paste produce the same plan. 16 new tests.
+- **E — the interaction round.** Mouse-drag selection in the grid (the same
+  `_selection_anchor` + cursor state `shift+arrow` drives, mapped through the grid's own
+  `hover_coordinate` — no duplicated pixel math); a staged-changes review dialog on
+  `ctrl+r` rendering `services.changes.summarize_changes` (pure counts + one line per
+  change, so the list and Apply cannot disagree); and the i18n decision documented in
+  DESIGN §13.4 (English-only v1, with the extraction path the layering already allows).
+  The round also covered the three thin modals that had the lowest coverage
+  (`tests/tui/test_pickers.py`, nine Pilot tests: quick filter's predicate and pre-filled
+  re-open, the column picker's local filter and hide-everything guard, the lookup picker's
+  server-side search and cancel), and **found one defect doing it**:
+  `ColumnPickerScreen` advertised `enter apply` in its footer but `enter` inside the
+  filter box — the field that starts focused — was swallowed by `Input`. Fixed with the
+  same `on_input_submitted` the quick-filter and lookup modals already had; the test was
+  verified to fail without the fix. 1 new SVG snapshot (`test_staged_changes_review`) so
+  the new dialog has a visual contract like every other screen; the keybinding registry
+  gained `review_changes` (the drift test enforces the docs follow).
+
+
+**Then the CI matrix turned out to be red on Windows — and it had never been green.** B's
+note claimed "the clipboard tests inject their tool lookup; the two POSIX file-mode tests
+skip themselves on win32". Neither was true. Five `tests/tui/test_clipboard.py` tests
+failed because **`clip.exe` exists on a Windows runner**: the copy really landed in the
+runner's clipboard, `CopyOutcome` reported the platform backend, and the asserted OSC 52
+leg never ran — a test that passed on Linux only because no tool was installed there (and
+that quietly wrote to the host clipboard when one was). Three storage tests failed because
+Windows ignores `0600` and reports `0666`. Fixed by making the suite hermetic instead of
+lucky: an autouse fixture in `tests/tui/conftest.py` removes the native backends and
+pyperclip from the chain (the native ones are covered by `tests/unit/test_clipboard_io.py`
+with an injected runner), and the shared `posix_modes` marker in `tests/conftest.py` skips
+the mode assertions. The settings test was split, so its round-trip half still runs on
+Windows. Windows went from **8 failed** to green; Ubuntu was green before and after.
+
 **Milestone 8 complete** — hardening & release: the safety layer (per-profile read-only
 defaulting ON for production, the environment badge, the Apply confirmation with counts
 and affected tables, the typed production word, the local audit log), robustness for
@@ -162,20 +223,22 @@ what the code does, and two defects the gap was hiding:
 | Gate | Result |
 |---|---|
 | `ruff check .` | ✅ clean |
-| `ruff format --check .` | ✅ 165 files already formatted |
-| `mypy` (strict, `src` + `tests`) | ✅ no issues in 147 source files |
+| `ruff format --check .` | ✅ 178 files already formatted |
+| `mypy` (strict, `src` + `tests`) | ✅ no issues in 159 source files |
 | `lint-imports` (layering contract) | ✅ 1 kept, 0 broken |
-| `pytest` | ✅ **1149 passed, 86 skipped** (the skips are the live suite) + 24 snapshots |
+| `pytest` | ✅ **1206 passed, 86 deselected** (the live suite) + 25 snapshots |
 | live suite (SQL Server 2022) | ✅ 81 passed on the previous round — not re-run against a container this round |
 | `uv build` | ✅ sdist + wheel; the wheel installs and both entry points run (previous round) |
-| Coverage | **88%** (statements + branches), re-measured this round |
+| Coverage | **88%** (statements + branches), measured on the interaction round |
 
 The coverage is deliberately uneven, and the gaps are the honest part of the picture:
 `services/`, `domain/`, `storage/` and `providers/` sit in the high 80s/90s because that is
-where a bug is expensive, while the thin screens (`lookup_picker` 24%, `quick_filter` 37%,
-`column_picker` 39%) are lightly covered and the giant `table_editor.py` (73%) carries the
-long tail of interaction branches. The 0% on `__main__.py` is the two-line module
-shim. The full report is `uv run pytest --cov=mssql_manager_tui --cov-report=term-missing`.
+where a bug is expensive. The three thin modals were the documented weak spot — 24–39%
+before the interaction round, because nobody had driven their wiring — and are now
+`lookup_picker` 80%, `quick_filter` 98%, `column_picker` 98%, with the new
+`staged_changes` at 100%. `table_editor.py` (78%) still carries the long tail of
+interaction branches, and the 0% on `__main__.py` is the two-line module shim. The full
+report is `uv run pytest --cov=mssql_manager_tui --cov-report=term-missing`.
 
 ---
 
@@ -532,45 +595,44 @@ Ready for M5's editor, tested now as pure functions:
 Every TUI test runs against `FakeProvider` with temporary profile/settings stores and an
 in-memory secret store: no database, no keyring, no touching the developer's config.
 
-## Known gaps / follow-ups
+## Known gaps at the end of M4 — status as of 2026-11-30
 
-- **`tests/live/` still has no `execute_changes` test.** This is the gap that let the NULL
-  parameter-count bug ship: a green 955-test suite, provider tests that bind against a fake
-  cursor, and no test that runs Apply against real parameter binding. The cheapest
-  insurance would be one live test covering a nullable column with
-  `compare_original_values=True`.
-- **`execute_changes` still talks to pyodbc directly.** The two *decisions* inside it are
-  now pure and tested (`needs_identity_insert`, `is_concurrency_conflict`), but the
-  transaction control flow is only reachable through a fake driver. An `ApplySession`
-  protocol (`execute`/`commit`/`rollback`) would make it testable without one.
-- **`table_editor.py` is still 1345 lines.** The clipboard half is now a mixin; the SQL
-  panel, Apply/audit and the view state are still candidates.
+> **Mostly closed.** This list was written when M4 shipped; M5–M8 and the later rounds
+> answered most of it. Each item now says where it landed. A stale gap left in the record
+> is the same defect as a stale snapshot (AGENTS.md), so the closed lines are kept —
+> struck through, with the outcome — rather than deleted.
 
-- **The live suite has not been executed against a real server yet** — this machine has no
-  Docker and no `libodbc.so.2`, so `import pyodbc` fails and the live tests skip. They are
-  written to run, but the first real run is still pending. The provider path *is* covered
-  end-to-end by `tests/providers/test_mssql_provider.py` against a fake driver.
-- **The TUI has not been exercised against a real SQL Server** either: M4 was verified with
-  `FakeProvider` and snapshot tests only. The manual pass against the docker server
-  (connect → pick a database → browse tables → open one → read the inspector) is still
+- ~~`tests/live/` has no `execute_changes` test~~ → **closed.** The nullable-unchanged-column
+  case with `compare_original_values=True` — the P0 a fake cursor could not catch — is in
+  `tests/live/test_mssql_writes_live.py`, and the nightly workflow runs the suite.
+- ~~The live suite has not been executed against a real server~~ → **closed.** 81–86 live
+  tests ran against SQL Server 2022 in a container (`./tests/live/run-live.sh`), and that
+  run found seven defects; see the M2 note above and `memory-bank/liveMssqlFindings.md`.
+- **The TUI has not been exercised against a real SQL Server.** **Open** — and still the
+  biggest untested path. The TUI suite is `FakeProvider` + Pilot + snapshots; the manual
+  pass (connect → pick a database → browse → open → read the inspector → edit → Apply) is
   outstanding.
-- `MssqlProvider.execute_changes()` raises `NotImplementedError` — the Apply pipeline is M6.
-- `MssqlProvider.fetch_rows()` still ignores `FetchSpec.filters` and `sort`: the M4 data
-  service sends a deterministic order and the provider honours it in its own SQL, but a
-  user-driven sort/filter UI has not landed.
-- **The grid is read-only.** Cell editing, staging, the pending-change badge and the SQL
-  preview are M5; the validation rules they need (`services/validation.py`) and the cell
-  state model (`CellState`) are already in place and tested.
-- **`services/changes.py`, `preview.py` and `clipboard.py` do not exist yet** — they arrive
-  with M5 (staging + preview) and M6/M7.
-- **User theme *files* are not supported yet**: the three built-ins are Textual `Theme`
-  objects (which is what the installed Textual version offers), and a fourth theme can be
-  added as another entry in `tui/theme.py`. Loading a `.tcss` theme from the config dir,
-  which DESIGN §9.4 mentions, is still open.
-- `infra/logging.py` (redacting filter + `user_message()`) is not written yet; the
-  sanitizing helpers in `providers/mssql/` cover the M2 surfaces, but DESIGN §8.2's
-  logging-level filter is still open.
-- `import-linter` (DESIGN §2 dependency rules) is not wired into CI yet.
+- ~~`execute_changes()` raises `NotImplementedError`~~ → **closed** in M6.
+- ~~`fetch_rows()` ignores `FetchSpec.filters` and `sort`~~ → **closed** in M5/M8: the
+  quick filter, the column sort and the large-table prompt all send server-side
+  predicates and ordering.
+- ~~The grid is read-only~~ → **closed** in M5.
+- ~~`services/changes.py`, `preview.py` and `clipboard.py` do not exist yet~~ → all three
+  exist and are covered (`test_changes_service.py`, `test_sqlpreview.py`,
+  `test_clipboard.py`).
+- ~~User theme *files* are not supported~~ → **not a gap but a decision**: DESIGN §9.4
+  records that this Textual version swaps `Theme` objects at runtime, not theme files.
+- ~~`infra/logging.py` is not written yet~~ → **closed** in the reliability round (A2).
+- ~~`import-linter` is not wired into CI yet~~ → **closed** in M8; it is the fifth gate in
+  `.github/workflows/ci.yml` and `nightly-live.yml` runs the suite it guards.
+- **`execute_changes` still talks to the driver directly.** The decisions inside it are
+  pure and tested (`needs_identity_insert`, `is_concurrency_conflict`), but the
+  transaction control flow is only reachable through a fake driver. An `ApplySession`
+  protocol (`execute`/`commit`/`rollback`) would make it testable without one. **Open.**
+- **`table_editor.py` is 1053 lines** (down from 1672 when M4 shipped and 1345 after the
+  clipboard mixin landed). The SQL panel, Apply/audit and the view state are the remaining
+  candidates. **Open.**
+
 
 ## M6 — The SQL panel ✅
 
@@ -624,7 +686,7 @@ tz-aware datetimes, and `datetime`-vs-`date` isinstance ordering.
 - `tests/tui/test_sql_panel.py` — 14 Pilot tests: F3, the mode cycle, each rendering's actual
   text, the three copy targets, the action picker, and the dry-run property.
 
-## Known gaps left behind
+## Known gaps left behind by M6 — status as of 2026-11-30
 
 > **Closed (2026-10-02).** Applied statements now remain visible as "ran (success)" with
 > timing (FR-5.5). `AppliedRun` in `services/sqlpreview.py` carries the *same* `SqlEntry`
@@ -633,17 +695,13 @@ tz-aware datetimes, and `datetime`-vs-`date` isinstance ordering.
 > staging area could no longer answer afterwards. Pending changes still take priority; the
 > run reappears when staging is empty again.
 
-- **No snapshot for the panel.** The SVG snapshot set was already out of sync with the tests
-  before this milestone (9 mismatches that the plugin reports without failing), and
-  regenerating it churned six unrelated files, so I left it alone and relied on the Pilot
-  tests, which assert the panel's real content rather than its pixels. Worth a deliberate
-  `--snapshot-update` pass and a review of the diff.
-- **`clipboard.py` (M7) still does not exist.** `y` uses Textual's `copy_to_clipboard`; there
-  is no TSV/CSV copy of a row or selection yet.
-- **Applied statements do not linger as "ran (success)"** (FR-5.5, the post-Apply half). The
-  panel shows *pending* changes; keeping the last Apply's SQL on screen is next.
-- `import-linter` (DESIGN §2 dependency rules) is not wired into CI yet.
-
+- ~~**No snapshot for the panel.**~~ → **closed** in M8: the snapshot set was regenerated
+  deliberately and the panel is rendered by the editor snapshots.
+- ~~**`clipboard.py` (M7) still does not exist.**~~ → **closed** in M7
+  (`services/clipboard.py`, `infra/clipboard.py`, `tests/unit/services/test_clipboard.py`).
+- ~~**Applied statements do not linger as "ran (success)".**~~ → **closed** (2026-10-02);
+  `AppliedRun` keeps the run visible with its timing (the blockquote above).
+- ~~`import-linter` is not wired into CI yet.~~ → **closed** in M8; it is a gate.
 
 ## M7 — Copy & paste ✅
 
@@ -704,15 +762,18 @@ none, where it would corrupt the first column name).
 | `tests/unit/services/test_transfer.py` | **18 tests**: export shapes, the NULL representation shared with the clipboard, BOM rules, an Excel-written CSV planning like a paste, missing/binary files |
 | `tests/tui/test_clipboard.py` | **20 Pilot tests**: bracketed paste → preview → stage, the preview's wording, cancel, cell/multiline paste, a refused paste, copy scopes, the format cycle and its persistence, export to file, import through the preview, a 500-row paste |
 
-## Known gaps left behind
+## Known gaps left behind by M7 — status as of 2026-11-30
 
-- **Selection is keyboard-only** (`shift+arrows`). Mouse-drag selection is still not wired
-  into the grid, so `ctrl+c` with the *selection* scope needs the keyboard.
-- **No live pass.** The clipboard flows are covered by unit tests and Pilot tests against
-  `FakeProvider`; nothing has been driven against a real terminal, a real clipboard or a real
-  SQL Server. In particular, the OSC 52 path is asserted on the bytes it emits, not on a
-  terminal accepting them.
-- **`infra/logging.py`** (redacting filter) and **`import-linter`** are still open (M8).
+- ~~**Selection is keyboard-only.**~~ → **closed** in the interaction round (E): click-drag
+  selects a rectangle through the same `_selection_anchor` + cursor model `shift+arrows`
+  drives. The drag stops at the grid's edge — a terminal limitation, stated in both
+  READMEs.
+- **No live pass.** **Open**: the clipboard flows are covered by unit tests and Pilot tests
+  against `FakeProvider`; nothing has been driven against a real terminal, a real clipboard
+  or a real SQL Server. In particular, the OSC 52 path is asserted on the bytes it emits,
+  not on a terminal accepting them.
+- ~~**`infra/logging.py`** (redacting filter) and **`import-linter`** are still open.~~ →
+  **closed**: `infra/logging.py` in the reliability round (A2), `import-linter` in M8.
 
 ## M8 — Hardening & release ✅
 

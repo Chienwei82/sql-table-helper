@@ -1,9 +1,16 @@
-# The five gates from AGENTS.md, run on every push to main and every pull request.
+# The five gates from AGENTS.md, run on every push to main and every pull request,
+# on every platform the app supports.
 #
 # They are the same commands a developer runs locally, in the same order, so a green CI
 # means exactly what a green local run means — no extra flags that could hide a failure.
-# The live suite is intentionally absent: it needs a real SQL Server and is env-gated
-# (tests/live/run-live.sh), so it stays a locally-run, opt-in check.
+# The suite is portable: the TUI tests stub the clipboard chain (OSC 52 is what they
+# assert — `clip.exe` exists on a Windows runner, so a real copy would land there), and
+# the tests asserting POSIX file modes carry the shared `posix_modes` marker, which skips
+# on Windows (NTFS ACLs protect the file instead of a mode).
+#
+# The live suite is intentionally absent here: it needs a real SQL Server and is
+# env-gated (tests/live/run-live.sh). The nightly-live workflow runs it against the
+# same compose stack a developer uses.
 name: CI
 
 on:
@@ -17,8 +24,12 @@ concurrency:
 
 jobs:
   gates:
-    name: Quality gates
-    runs-on: ubuntu-latest
+    name: Quality gates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -45,5 +56,12 @@ jobs:
       - name: Architecture
         run: uv run lint-imports
 
+      # The SVG snapshots bake in font rendering, which differs per OS; they double as
+      # the README images and are regenerated on Linux (pytest --snapshot-update).
       - name: Tests
+        if: matrix.os == 'ubuntu-latest'
         run: uv run pytest
+
+      - name: Tests (without the per-OS snapshots)
+        if: matrix.os != 'ubuntu-latest'
+        run: uv run pytest --ignore=tests/tui/test_snapshots.py

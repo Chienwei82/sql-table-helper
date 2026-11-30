@@ -8,6 +8,12 @@ This guide uses PostgreSQL as the running example, because it differs from SQL S
 exactly the ways that matter: double-quoted identifiers, `RETURNING` instead of
 `OUTPUT`, and `SERIAL` instead of `IDENTITY`.
 
+> **Status (2026-11-30): this is now a proven recipe, not a design.** The PostgreSQL
+> provider (`providers/postgres/`) was written against this guide and the protocols
+> unchanged — dialect, connection, metadata and provider, with the driver behind an
+> optional extra (`pip install 'mssql-manager-tui[postgres]'`). If you are adding a
+> third DBMS, `providers/postgres/` is the smallest complete example to copy from.
+
 ## What you implement
 
 Two protocols, in `providers/base.py` and `providers/dialect.py`:

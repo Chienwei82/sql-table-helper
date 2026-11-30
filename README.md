@@ -5,13 +5,15 @@
 A Python 3.14 terminal (TUI) application for **viewing and editing rows of database tables
 that have no CRUD UI** — status codes, type lists, parameter tables, feature flags. It
 stages edits in memory, shows the exact SQL they will run (parameterized and copy-ready
-literal), and applies them in a single transaction. First target DBMS: Microsoft SQL Server.
+literal), and applies them in a single transaction. Ships with providers for Microsoft SQL
+Server (pyodbc) and PostgreSQL (psycopg).
 
 **English** · [Español](README.es.md)
 
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![TUI](https://img.shields.io/badge/TUI-Textual-2b6cb0.svg)](https://textual.textualize.io/)
 [![DBMS: SQL Server](https://img.shields.io/badge/DBMS-SQL%20Server-CC2929.svg)](https://learn.microsoft.com/sql/sql-server/)
+[![DBMS: PostgreSQL](https://img.shields.io/badge/DBMS-PostgreSQL-336791.svg)](https://www.postgresql.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![status: beta](https://img.shields.io/badge/status-beta-orange.svg)](PROGRESS.md)
 
@@ -118,9 +120,9 @@ Requires Python 3.14. To connect you also need an **ODBC driver manager** and th
 private CA fails `uv sync` in a way `pip` would not. See
 [docs/CORPORATE_PROXY.md](docs/CORPORATE_PROXY.md), and the `uv pip` route below.
 
-> The package is **not published on PyPI yet**, so the `uv tool install
-> mssql-manager-tui` line that used to sit here does not work. Install from a
-> checkout, or build a wheel with `uv build` and install the result.
+> Install from PyPI with `uv tool install mssql-manager-tui` (releases are published
+> from `v*` tags — see [CHANGELOG.md](CHANGELOG.md)), or from a checkout with
+> `uv tool install .`.
 
 ### Installing with `uv pip` instead of `uv sync`
 
@@ -133,6 +135,9 @@ source .venv/bin/activate                # Windows: .venv\Scripts\activate
 uv pip install -e .                      # runtime only
 uv pip install -e . --group dev          # + pytest, ruff, mypy, import-linter
 uv pip install -e ".[clipboard]"         # + the better clipboard backend
+uv pip install -e ".[postgres]"          # + the PostgreSQL provider (psycopg)
+uv pip install -e ".[mssql-alt]"         # + the mssql-python driver (no ODBC manager)
+uv pip install -e ".[excel]"             # + .xlsx import (openpyxl)
 mssql-manager-tui                      # or the short alias: stm
 ```
 
@@ -193,6 +198,7 @@ uv run mssql-manager-tui   # launch the TUI (quit: ctrl+q)
 | `ctrl+z` | table | **undo** the last staging action |
 | `ctrl+c` / `ctrl+v` | table | copy the cell / row / column / selection · paste a block |
 | `ctrl+s` | table | **commit** every staged change (behind the confirmation) |
+| `ctrl+r` | table | **review** the staged changes — one line per row and column Apply will touch |
 | `ctrl+p` | anywhere | command palette (everything the screen offers, incl. the keys below) |
 | `f2` / `f3` | table | inspector panel / **SQL panel** (via palette or these keys) |
 | `v` / `y` | table | cycle the SQL rendering (parameterized → literal → script) / copy the SQL |
@@ -588,8 +594,9 @@ catch the failures that actually happen there. Exact counts and coverage live in
 
 Stated plainly, because a list of them is more useful than a claim of completeness:
 
-- **Selection is keyboard-only.** `shift+arrows` works; mouse-drag selection is not wired
-  into the grid, so `ctrl+c` with the *selection* scope needs the keyboard.
+- **Mouse selection is drag-only within the grid.** Click-drag selects a rectangle; the
+  drag ends at the grid's edge (the pointer leaving the grid stops the selection there,
+  as in most terminals). `shift+arrows` remains the precise, keyboard-only alternative.
 - **CSV export does not neutralise spreadsheet formula injection.** A cell whose text
   starts with `=`, `+`, `-` or `@` is written verbatim, and the export deliberately adds
   a UTF-8 BOM so Excel opens it as UTF-8 — so a row sourced from an untrusted upstream
@@ -600,20 +607,24 @@ Stated plainly, because a list of them is more useful than a claim of completene
 - **The single-file build is not CI-verified.** PyInstaller output is platform-specific
   and the test suite does not cover it. It also does not bundle unixODBC or the Microsoft
   ODBC driver — those must be installed on the target machine.
-- **One DBMS.** SQL Server. The seams for others are real and documented
-  ([docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md)) — SQL text, `LIKE` escaping and
-  driver-error classification all sit on `SqlDialect` rather than in `services/` — but no
-  second provider has been written against them, so treat that guide as a design, not as a
-  proven recipe.
+- **PostgreSQL has no rowversion and no IDENTITY_INSERT.** The `mssql` provider's
+  optimistic concurrency uses a rowversion column when present; on PostgreSQL every
+  UPDATE/DELETE falls back to comparing the original values (the same guarantee, one
+  extra predicate per column). Writing an explicit identity value — the mssql
+  `IDENTITY_INSERT` opt-in — has no PostgreSQL equivalent here: `GENERATED ALWAYS AS
+  IDENTITY` columns reject explicit values, `BY DEFAULT` ones accept them.
 - **The audit log is a local file.** It is append-only by convention only — anybody with
   write access to the config directory can edit it. It is a record of what the tool did,
   not a compliance system.
 - **The keybinding drift check covers the built-in screens.** A key rebound by a user is
   validated, not verified against the widgets, so a custom binding can still shadow a
   built-in one.
-- **Excel `.xlsx` import is not supported.** CSV and JSON file import are, through the
-  same parser and preview as a clipboard paste. `.xlsx` itself is not read — CSV exported
-  from Excel works.
+- **Excel `.xlsx` import reads the first worksheet only, and needs the `excel` extra.**
+  CSV, TSV and JSON file import work out of the box, through the same parser and preview
+  as a clipboard paste. `.xlsx` is read with `openpyxl` (`pip install
+  'mssql-manager-tui[excel]'`) and its **first** sheet is fed through the same TSV
+  parser — a workbook is a container of sheets, and the first one is what Excel shows on
+  open. Without the extra, the import fails with a message naming it.
 - **The rename migration is a copy, not a move, and secrets are not migrated.** An existing
   `~/.config/mssql-manager-tui` directory is copied forward to `mssql-manager-tui` on
   first start — only to fill gaps, a file that already exists under the new name wins — but

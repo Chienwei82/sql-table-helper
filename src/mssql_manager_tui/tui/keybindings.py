@@ -64,6 +64,7 @@ class ActionId:
     COPY = "copy_data"
     INSPECTOR = "toggle_inspector"
     SQL_PANEL = "toggle_sql_panel"
+    REVIEW_CHANGES = "review_changes"
     SQL_MODE = "sql_mode"
     COPY_SQL = "copy_sql"
     REFRESH = "reload"
@@ -167,6 +168,7 @@ ACTIONS: Final[tuple[BindingDoc, ...]] = (
     # -- view --------------------------------------------------------------
     _doc(ActionId.INSPECTOR, "f2", "Show/hide the schema inspector", "View"),
     _doc(ActionId.SQL_PANEL, "f3", "Show/hide the SQL panel", "View"),
+    _doc(ActionId.REVIEW_CHANGES, "ctrl+r", "Review the staged changes", "Editing & staging"),
     _doc(ActionId.SQL_MODE, "v", "Cycle the SQL rendering", "View"),
     _doc(
         ActionId.COPY_SQL,

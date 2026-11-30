@@ -301,7 +301,7 @@ async def test_profile_editor_labels_are_not_truncated(app_factory: AppFactory) 
         # A selector that matches nothing would make this pass vacuously, which is how a
         # layout test rots: assert the census first.
         labels = list(editor.query("Label, Checkbox"))
-        assert len(labels) == 14, f"expected the full form, found {len(labels)} captions"
+        assert len(labels) == 15, f"expected the full form, found {len(labels)} captions"
         clipped = [
             f"{widget!r} needs {widest_line(str(widget.render()))} of {widget.region.width}"
             for widget in labels

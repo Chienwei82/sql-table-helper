@@ -5,6 +5,7 @@ identifying who wrote where and what SQL, and *no* record ever contains a creden
 """
 
 import os
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -17,6 +18,7 @@ from mssql_manager_tui.storage.audit import (
     AuditLogError,
     assert_no_credentials,
 )
+from tests.conftest import posix_modes
 
 
 def make_entry(**overrides: object) -> AuditEntry:
@@ -135,6 +137,7 @@ def test_the_credential_guard_still_catches_a_leaked_connection_string(tmp_path:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0600/0700)")
 def test_the_log_is_never_world_readable_even_while_being_written(tmp_path: Path) -> None:
     """``chmod`` after the write left a window; the mode is now set at creation.
 
@@ -214,6 +217,7 @@ def test_a_corrupt_line_does_not_hide_the_other_records(tmp_path: Path) -> None:
     assert [entry.table for entry in log.entries()] == ["dbo.Good", "dbo.AlsoGood"]
 
 
+@posix_modes
 def test_the_file_is_owner_only(tmp_path: Path) -> None:
     path = tmp_path / "audit.jsonl"
     AuditLog(path=path).record(make_entry())

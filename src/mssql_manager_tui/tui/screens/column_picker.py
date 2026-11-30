@@ -82,6 +82,16 @@ class ColumnPickerScreen(ModalScreen[frozenset[str] | None]):
                 not needle or needle in column.name.lower()
             )
 
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Enter in the filter box applies, as the footer promises.
+
+        ``Input`` consumes the key, so without this the one field that starts focused
+        swallowed the documented ``enter apply`` — the same reason the quick-filter and
+        lookup modals handle ``Input.Submitted`` explicitly.
+        """
+        if event.input.id == "columns-filter":
+            self.action_apply()
+
     def action_apply(self) -> None:
         hidden = frozenset(
             column.name

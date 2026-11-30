@@ -6,13 +6,15 @@ Una aplicación de terminal (TUI) en Python 3.14 para **ver y editar filas de ta
 de datos que no tienen interfaz CRUD**: códigos de estado, listas de tipos, tablas de
 parámetros, *feature flags*. Prepara las ediciones en memoria, muestra el SQL exacto que
 se ejecutará (parametrizado y también como literal listo para copiar) y las aplica en una
-única transacción. Primer DBMS objetivo: Microsoft SQL Server.
+única transacción. Incluye proveedores para Microsoft SQL Server (pyodbc) y PostgreSQL
+(psycopg).
 
 [English](README.md) · **Español**
 
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![TUI](https://img.shields.io/badge/TUI-Textual-2b6cb0.svg)](https://textual.textualize.io/)
 [![DBMS: SQL Server](https://img.shields.io/badge/DBMS-SQL%20Server-CC2929.svg)](https://learn.microsoft.com/sql/sql-server/)
+[![DBMS: PostgreSQL](https://img.shields.io/badge/DBMS-PostgreSQL-336791.svg)](https://www.postgresql.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![status: beta](https://img.shields.io/badge/status-beta-orange.svg)](PROGRESS.md)
 
@@ -125,9 +127,9 @@ Requiere Python 3.14. Para conectarte también necesitas un **gestor de drivers 
 intercepta con una CA privada hace fallar `uv sync` de un modo que `pip` no tendría.
 Consulta [docs/CORPORATE_PROXY.md](docs/CORPORATE_PROXY.md) y la vía con `uv pip` de abajo.
 
-> El paquete **aún no está publicado en PyPI**, así que la línea `uv tool install
-> mssql-manager-tui` que antes estaba aquí no funciona. Instala desde una copia del
-> repositorio, o genera un wheel con `uv build` e instala el resultado.
+> Instala desde PyPI con `uv tool install mssql-manager-tui` (las versiones se publican
+> desde tags `v*` — véase [CHANGELOG.md](CHANGELOG.md)), o desde una copia del repositorio
+> con `uv tool install .`.
 
 ### Instalar con `uv pip` en lugar de `uv sync`
 
@@ -140,6 +142,9 @@ source .venv/bin/activate                # Windows: .venv\Scripts\activate
 uv pip install -e .                      # solo dependencias de ejecución
 uv pip install -e . --group dev          # + pytest, ruff, mypy, import-linter
 uv pip install -e ".[clipboard]"         # + el mejor backend de portapapeles
+uv pip install -e ".[postgres]"          # + el proveedor PostgreSQL (psycopg)
+uv pip install -e ".[mssql-alt]"         # + el driver mssql-python (sin gestor ODBC)
+uv pip install -e ".[excel]"             # + importación .xlsx (openpyxl)
 mssql-manager-tui                    # o el alias corto: stm
 ```
 
@@ -203,6 +208,7 @@ uv run mssql-manager-tui   # iniciar la TUI (salir: ctrl+q)
 | `ctrl+z` | tabla | **deshacer** la última acción de preparación |
 | `ctrl+c` / `ctrl+v` | tabla | copiar la celda / fila / columna / selección · pegar un bloque |
 | `ctrl+s` | tabla | **confirmar** todos los cambios preparados (tras la confirmación) |
+| `ctrl+r` | tabla | **revisar** los cambios preparados — una línea por fila y columna que tocará Apply |
 | `ctrl+p` | en cualquier sitio | paleta de comandos (todo lo que ofrece la pantalla, incl. las teclas de abajo) |
 | `f2` / `f3` | tabla | panel del inspector / **panel SQL** (vía paleta o estas teclas) |
 | `v` / `y` | tabla | alternar el renderizado del SQL (parametrizado → literal → script) / copiar el SQL |
@@ -616,9 +622,10 @@ cifras exactas y la cobertura están en [PROGRESS.md](PROGRESS.md).
  Dichas con franqueza, porque una lista de ellas es más útil que una afirmación de
 completitud:
 
-- **La selección es solo con teclado.** `shift`+flechas funciona; la selección arrastrando
-  con el ratón no está conectada a la rejilla, así que `ctrl+c` con el alcance *selección*
-  necesita el teclado.
+- **La selección con ratón es solo por arrastre dentro de la rejilla.** Arrastrar con clic
+  selecciona un rectángulo; el arrastre termina en el borde de la rejilla (el puntero
+  saliendo de la rejilla detiene la selección ahí, como en la mayoría de terminales).
+  `shift`+flechas sigue siendo la alternativa precisa, solo con teclado.
 - **La exportación CSV no neutraliza la inyección de fórmulas en hojas de cálculo.**
   Una celda cuyo texto empieza por `=`, `+`, `-` o `@` se escribe tal cual, y la
   exportación añade a propósito un BOM UTF-8 para que Excel la abra como UTF-8; así, una
@@ -630,19 +637,24 @@ completitud:
 - **La compilación de un solo archivo no está verificada en CI.** La salida de PyInstaller
   es específica de cada plataforma y la suite de pruebas no la cubre. Tampoco incluye
   unixODBC ni el driver ODBC de Microsoft — hay que instalarlos en la máquina de destino.
-- **Un solo DBMS.** SQL Server. Las costuras para otros están reales y documentadas
-  ([docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md)), pero no se ha escrito ningún
-  segundo proveedor contra ellas, así que trata esa guía como un diseño, no como una receta
-  probada.
+- **PostgreSQL no tiene rowversion ni IDENTITY_INSERT.** La concurrencia optimista del
+  proveedor `mssql` usa una columna rowversion cuando existe; en PostgreSQL cada
+  UPDATE/DELETE recurre a comparar los valores originales (la misma garantía, un
+  predicado extra por columna). Escribir un valor de identity explícito —el opt-in
+  `IDENTITY_INSERT` de mssql— no tiene equivalente aquí: las columnas
+  `GENERATED ALWAYS AS IDENTITY` rechazan valores explícitos, las `BY DEFAULT` los aceptan.
 - **El registro de auditoría es un archivo local.** Es de solo anexado por convención
   únicamente — cualquiera con acceso de escritura al directorio de configuración puede
   editarlo. Es un registro de lo que hizo la herramienta, no un sistema de cumplimiento.
 - **La comprobación de deriva de atajos cubre las pantallas integradas.** Un atajo
   reasignado por el usuario se valida, pero no se contrasta con los widgets, así que un
   atajo personalizado todavía puede ocultar uno integrado.
-- **No se admite la importación de `.xlsx` de Excel.** Sí la importación de archivos CSV y
-  JSON, a través del mismo analizador y vista previa que un pegado desde el portapapeles.
-  El `.xlsx` en sí no se lee — el CSV exportado desde Excel funciona.
+- **La importación de `.xlsx` de Excel lee solo la primera hoja y necesita el extra `excel`.**
+  Sí la importación de archivos CSV, TSV y JSON, a través del mismo analizador y vista
+  previa que un pegado desde el portapapeles. El `.xlsx` se lee con `openpyxl`
+  (`pip install 'mssql-manager-tui[excel]'`) y su **primera** hoja se pasa por el mismo
+  analizador TSV — un libro es un contenedor de hojas, y la primera es la que Excel muestra
+  al abrir. Sin el extra, la importación falla con un mensaje que lo indica.
 - **La migración del cambio de nombre es una copia, no un movimiento, y las contraseñas no
   se migran.** Un directorio `~/.config/mssql-manager-tui` existente se copia al nuevo
   `mssql-manager-tui` en el primer arranque — solo para rellenar huecos: un archivo que ya

@@ -21,6 +21,7 @@ from .paste_preview import PastePreviewScreen
 from .profile_edit import ProfileEditScreen
 from .quick_filter import QuickFilterScreen
 from .sql_action import SqlActionScreen
+from .staged_changes import StagedChangesScreen
 from .table_browser import TABLE_BROWSER_TITLE, TableBrowserScreen
 from .table_editor import TableEditorScreen
 from .transfer_path import PathPromptScreen
@@ -46,6 +47,7 @@ __all__ = [
     "ProfileEditScreen",
     "QuickFilterScreen",
     "SqlActionScreen",
+    "StagedChangesScreen",
     "TableBrowserScreen",
     "TableEditorScreen",
 ]

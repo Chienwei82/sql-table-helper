@@ -193,6 +193,16 @@ class ProfileEditScreen(ModalScreen[ConnectionProfile | None]):
             )
             yield Label("ODBC driver")
             yield Input(value=options.driver, id="f-driver")
+            yield Label("Driver backend")
+            yield Select(
+                [
+                    ("pyodbc (system ODBC driver)", "pyodbc"),
+                    ("mssql-python (no driver manager)", "mssql-python"),
+                ],
+                value=options.backend,
+                allow_blank=False,
+                id="f-backend",
+            )
             yield Label("Connect timeout (s)")
             yield Input(value=str(options.connect_timeout_s), id="f-timeout")
 
@@ -296,6 +306,7 @@ class ProfileEditScreen(ModalScreen[ConnectionProfile | None]):
             connect_timeout_s=_as_int(self._value("#f-timeout"), "connect timeout"),
             driver=self._value("#f-driver") or ConnectionOptions().driver,
             application_intent=self._profile.options.application_intent if self._profile else None,
+            backend=str(self.query_one("#f-backend", Select).value),
         )
         environment = Environment.parse(str(self.query_one("#f-environment", Select).value))
         try:

@@ -22,6 +22,8 @@ _T = TypeVar("_T")
 __all__ = [
     "PyodbcModule",
     "build_connection_string",
+    "import_driver",
+    "import_mssql_python",
     "import_pyodbc",
     "sanitize_connection_string",
 ]
@@ -48,6 +50,39 @@ def import_pyodbc() -> PyodbcModule:
         ) from exc
     module: PyodbcModule = pyodbc
     return module
+
+
+def import_mssql_python() -> PyodbcModule:
+    """Import ``mssql_python`` lazily (the ``mssql-alt`` extra, OQ-1).
+
+    The module is DB-API 2.0 and accepts the same ODBC connection string, so it
+    satisfies the same structural protocol as pyodbc.
+    """
+    try:
+        import mssql_python  # type: ignore[import-not-found]  # optional extra
+    except ImportError as exc:  # pragma: no cover - depends on host setup
+        raise ConnectError(
+            "the 'mssql-python' driver could not be loaded; install the 'mssql-alt' "
+            "extra (pip install 'mssql-manager-tui[mssql-alt]') and retry"
+        ) from exc
+    module: PyodbcModule = mssql_python
+    return module
+
+
+def import_driver(backend: str) -> PyodbcModule:
+    """Resolve the driver module for a profile's ``backend`` option.
+
+    Raises:
+        ConnectError: the selected driver is not installed (the message names the
+            extra to install).
+        ValueError: an unknown backend name — a profile that cannot possibly work
+            should say so before a connection is attempted.
+    """
+    if backend == "mssql-python":
+        return import_mssql_python()
+    if backend == "pyodbc":
+        return import_pyodbc()
+    raise ValueError(f"unknown driver backend {backend!r}")
 
 
 #: Keys whose value must never reach a log or a user-facing message.
@@ -118,6 +153,10 @@ def build_connection_string(profile: ConnectionProfile, password: str | None = N
             )
         parts.append(f"UID={_quote(profile.username or '')}")
         parts.append(f"PWD={_quote(password)}")
+        if profile.auth is AuthMode.ENTRA:
+            # Entra ID password authentication: the driver does the Azure AD token
+            # exchange; the connection string shape is the documented one.
+            parts.append("authentication=ActiveDirectoryPassword")
 
     parts.append("Encrypt=yes" if options.encrypt else "Encrypt=no")
     parts.append(

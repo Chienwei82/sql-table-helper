@@ -12,6 +12,7 @@ The rule the tests exist to pin (DESIGN §8.2): ``liblog`` output is sanitized a
 
 import logging
 import stat
+import sys
 from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -113,6 +114,7 @@ def test_unbalanced_format_args_do_not_raise() -> None:
     assert "hunter2" not in str(record.msg)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0600/0700)")
 def test_setup_creates_owner_only_file_and_missing_parent(tmp_path: Path) -> None:
     """0600 file in a created 0700 directory — the mode at *creation*, not after."""
     log_file = tmp_path / "nested" / "deeper" / "app.log"

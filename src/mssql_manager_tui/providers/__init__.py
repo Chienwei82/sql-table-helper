@@ -93,8 +93,18 @@ def _mssql_factory() -> DatabaseProvider:
     return MssqlProvider()
 
 
+def _postgres_factory() -> DatabaseProvider:
+    """Instantiate the built-in PostgreSQL provider (driver import stays lazy)."""
+    from .postgres import PostgresProvider
+
+    return PostgresProvider()
+
+
 #: Providers shipped in this package, mapped to their factories.
-BUILTIN_PROVIDERS: dict[str, ProviderFactory] = {"mssql": _mssql_factory}
+BUILTIN_PROVIDERS: dict[str, ProviderFactory] = {
+    "mssql": _mssql_factory,
+    "postgres": _postgres_factory,
+}
 
 _PROVIDERS: dict[str, ProviderFactory] = {}
 

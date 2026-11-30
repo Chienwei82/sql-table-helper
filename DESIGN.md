@@ -788,7 +788,7 @@ dependencies = [
 
 [project.optional-dependencies]
 clipboard = ["pyperclip>=1.9"]     # optional system-clipboard read fallback
-mssql-alt = ["mssql-python>=1.15"] # optional alternative driver (future, OQ-1)
+mssql-alt = ["mssql-python>=1.19"] # optional alternative driver (implemented, OQ-1)
 
 [project.scripts]
 mssql-manager-tui = "mssql_manager_tui.cli:main"
@@ -826,6 +826,24 @@ name: warning, normal start); `--debug` raises the log level (§12). Subcommands
 `verify <profile>` (connect → one `ok:` line → exit 0, or `error:` → exit 1; the
 scriptable smoke check) and `inspect <profile> <schema.table> [--list |
 --databases]` (metadata as Rich tables, no TUI).
+
+### 13.4 Internationalization: a decision, not a deferral by silence
+
+**The v1 UI is English-only, deliberately.** The audience is database maintainers and
+DBAs, the vocabulary is the DBMS's own (English identifiers, `NOT NULL`, `IDENTITY`),
+and a half-translated TUI is worse than an untranslated one. What the decision *does*
+commit to:
+
+- every user-facing string lives in `tui/` or in a service message, never assembled
+  from fragments that a future extraction pass could not find;
+- the keybinding registry (`tui/keybindings.py`) already names actions rather than
+  keys, so a localized help screen is a rendering change, not a re-architecture;
+- if a second language is ever wanted, the extraction target is `tui/` + the message
+  constants in `services/`, with gettext catalogs per locale — the layering makes that
+  a contained change because no SQL and no decision text sits in the strings.
+
+Until then, a Spanish README ships alongside the English one (README.es.md), which is
+documentation, not a translated UI.
 
 ## 14. Summary & next steps
 

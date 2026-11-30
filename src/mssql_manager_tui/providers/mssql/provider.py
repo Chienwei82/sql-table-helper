@@ -40,7 +40,7 @@ from .connection import (
     build_connection_string,
     execute,
     fetch_all,
-    import_pyodbc,
+    import_driver,
     register_output_converters,
 )
 from .dialect import TSqlDialect
@@ -312,28 +312,42 @@ class MssqlProvider:
         """Open a connection.
 
         SQL authentication needs a password; integrated authentication must not have one
-        (the connection-string builder enforces both directions).
+        (the connection-string builder enforces both directions). The driver library is
+        the profile's ``backend`` option: pyodbc (default) or mssql-python (OQ-1) —
+        both speak the same DB-API and the same connection string.
         """
-        pyodbc = import_pyodbc()
+        driver = import_driver(profile.options.backend)
         connection_string = build_connection_string(profile, password)
         runner = SingleThreadRunner()
         try:
-            # autocommit=True is required, not cosmetic. pyodbc/ODBC defaults it to off,
-            # which leaves every connection sitting inside an implicit transaction
-            # (@@TRANCOUNT = 1 straight after connecting). Reads then hold open locks and a
-            # failed Apply leaks the transaction instead of unwinding it. With it on, the
-            # BEGIN/COMMIT/ROLLBACK statements in execute_changes are the only transactions
-            # that exist, and they nest correctly inside ODBC's own per-statement handling.
-            raw = await runner.run(
-                pyodbc.connect,
-                connection_string,
-                timeout=profile.options.connect_timeout_s,
-                autocommit=True,
-            )
+            if profile.options.backend == "mssql-python":
+                # mssql-python defaults autocommit to off; the connection string already
+                # carries the timeout, and setautocommit is the documented switch.
+                raw = await runner.run(driver.connect, connection_string)
+
+                def _enable_autocommit(connection: Any) -> None:
+                    connection.setautocommit(True)
+
+                await runner.run(_enable_autocommit, raw)
+            else:
+                # autocommit=True is required, not cosmetic. pyodbc/ODBC defaults it to off,
+                # which leaves every connection sitting inside an implicit transaction
+                # (@@TRANCOUNT = 1 straight after connecting). Reads then hold open locks and a
+                # failed Apply leaks the transaction instead of unwinding it. With it on, the
+                # BEGIN/COMMIT/ROLLBACK statements in execute_changes are the only transactions
+                # that exist, and they nest correctly inside ODBC's own per-statement handling.
+                raw = await runner.run(
+                    driver.connect,
+                    connection_string,
+                    timeout=profile.options.connect_timeout_s,
+                    autocommit=True,
+                )
         except BaseException:
             await runner.close()
             raise
         # Must happen on the worker thread that owns the connection, and before any read.
+        # mssql-python connections have no add_output_converter; the suppress keeps the
+        # call a no-op there (its DB-API decodes datetimeoffset natively).
         await runner.run(register_output_converters, raw)
         return MssqlConnection(raw, runner, profile)
 
