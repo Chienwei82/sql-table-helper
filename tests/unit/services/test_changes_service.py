@@ -16,10 +16,12 @@ from mssql_manager_tui.domain import (
     ChangeKind,
     Column,
     ConnectionProfile,
+    PendingChange,
     PrimaryKey,
     RowKey,
     Table,
     TableKind,
+    TableRef,
 )
 from mssql_manager_tui.providers.dialect import ErrorFacts
 from mssql_manager_tui.providers.mssql import TSqlDialect
@@ -30,6 +32,7 @@ from mssql_manager_tui.services import (
     ConnectionService,
     map_database_error,
 )
+from mssql_manager_tui.services.changes import summarize_changes
 from mssql_manager_tui.storage import EphemeralSecretStore, ProfileStore
 
 #: Error wording is the dialect's job; these tests pin SQL Server's.
@@ -553,6 +556,42 @@ def test_a_delete_error_has_no_guessed_column() -> None:
 
     assert mapped.column is None
     assert mapped.row_key == (("Code", "DE"),)
+
+
+# -- summarize_changes (the review dialog's data, FR-7.2) ------------------------
+
+
+def test_summarize_counts_and_describes_every_change() -> None:
+    table = TableRef(schema="dbo", name="Country")
+    key: RowKey = (("Code", "DE"),)
+    before = {"Code": "DE", "Name": "Germany"}
+    updated = PendingChange(
+        kind=ChangeKind.UPDATE,
+        table=table,
+        key=key,
+        before=before,
+        after={"Code": "DE", "Name": "Deutschland"},
+    )
+    inserted = PendingChange(
+        kind=ChangeKind.INSERT,
+        table=table,
+        after={"Code": "FR", "Name": "France"},
+    )
+    deleted = PendingChange(kind=ChangeKind.DELETE, table=table, key=key, before=before)
+
+    summary = summarize_changes([updated, inserted, deleted])
+
+    assert (summary.total, summary.updates, summary.inserts, summary.deletes) == (3, 1, 1, 1)
+    assert summary.lines[0] == "UPDATE row Code='DE' — Name"
+    assert summary.lines[1].startswith("INSERT (new row) — Code, Name")
+    assert summary.lines[2] == "DELETE row Code='DE'"
+    assert not summary.is_empty
+
+
+def test_summarize_of_nothing_is_empty() -> None:
+    summary = summarize_changes([])
+    assert summary.is_empty
+    assert summary.lines == ()
 
 
 # -- rebind (a reload must not cost the user their work) --------------------

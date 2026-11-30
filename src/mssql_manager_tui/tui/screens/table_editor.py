@@ -11,7 +11,7 @@ from ...domain.catalog import Column, Table, TableSummary
 from ...domain.changes import ChangeKind
 from ...domain.rows import Row, RowKey
 from ...services.cellview import cell_view, format_value
-from ...services.changes import CellStatus, ChangeService
+from ...services.changes import CellStatus, ChangeService, summarize_changes
 from ...services.connection import is_connection_lost
 from ...services.data import DataService, RowWindow, status_text
 from ...services.inspector import InspectorService, Severity, Warning, fks_for, read_only_reason
@@ -30,6 +30,7 @@ from .editor_clipboard import ClipboardMixin
 from .editor_sql import EditorSqlMixin
 from .lookup_picker import LookupPickerScreen
 from .quick_filter import QuickFilterScreen
+from .staged_changes import StagedChangesScreen
 
 __all__ = ["TableEditorScreen"]
 
@@ -137,6 +138,7 @@ class TableEditorScreen(EditorSqlMixin, EditorApplyMixin, ClipboardMixin, AppScr
         # -- advanced: off the footer, enumerated by the command palette --
         Binding("f2", "toggle_inspector", "Toggle inspector", show=False),
         Binding("f3", "toggle_sql_panel", "SQL panel", show=False),
+        Binding("ctrl+r", "review_changes", "Review staged changes", show=False),
         Binding("v", "sql_mode", "SQL mode", show=False),
         Binding("y", "copy_sql", "Copy SQL", show=False),
         Binding("b", "copy_scope", "Copy scope", show=False),
@@ -183,6 +185,8 @@ class TableEditorScreen(EditorSqlMixin, EditorApplyMixin, ClipboardMixin, AppScr
         self._copy_format = "tsv"
         #: Anchor of a shift-arrow selection, in grid coordinates.
         self._selection_anchor: Coordinate | None = None
+        #: True while a mouse drag is extending the selection (button held).
+        self._dragging_selection = False
         #: Columns the export dialog will write (captured when the dialog is pushed).
         self._export_columns: tuple[Column, ...] = ()
         #: SQL panel state (FR-5). The panel starts hidden and defaults to the *script*
@@ -555,6 +559,19 @@ class TableEditorScreen(EditorSqlMixin, EditorApplyMixin, ClipboardMixin, AppScr
 
     def action_reload(self) -> None:
         self.load_metadata()
+
+    def action_review_changes(self) -> None:
+        """List what Apply will run (``ctrl+r``) — the review before the commit.
+
+        Renders the same :func:`~services.changes.summarize_changes` value the Apply
+        path builds its statements from, so the list and the execution cannot disagree.
+        An empty buffer says so instead of opening an empty dialog.
+        """
+        changes = self._changes
+        if changes is None or changes.is_empty:
+            self.status.show_message("nothing staged — the review list is empty")
+            return
+        self.push(StagedChangesScreen(summarize_changes(changes.changes.changes)))
 
     def action_fetch_more(self) -> None:
         self.fetch_more_rows()

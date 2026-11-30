@@ -413,3 +413,30 @@ def test_wide_table_frozen_key(
         await _open_table(pilot, WIDE_NOTES)
 
     snap_compare(app_factory(profiles=seeded_profiles), terminal_size=SIZE, run_before=run_before)
+
+
+# -- roadmap E: the interaction round ---------------------------------------
+
+
+def test_staged_changes_review(
+    snap_compare: SnapCompare, app_factory: AppFactory, seeded_profiles: ProfileStore
+) -> None:
+    """``ctrl+r``: the list Apply will run, rendered from the same summary (FR-7.2).
+
+    The dialog is a renderer of a pure ``StagedChangeSummary``, so this snapshot is the
+    visual half of the guarantee the Pilot tests assert behaviourally: the rows a reviewer
+    reads here are the rows the transaction runs.
+    """
+
+    async def run_before(pilot: Pilot[App[None]]) -> None:
+        await _open_table(pilot, COUNTRY)
+        app = pilot.app
+        assert isinstance(app, MssqlManagerApp)
+        screen = cast("TableEditorScreen", app.screen)
+        key, _column, _row_index, _ = screen._cursor()
+        assert key is not None
+        screen.changes.edit_cell(key, "Name", "Germany (edited)", dict(SAMPLE_ROWS["Country"][0]))
+        await pilot.press("ctrl+r")
+        await _settle(pilot)
+
+    snap_compare(app_factory(profiles=seeded_profiles), terminal_size=SIZE, run_before=run_before)

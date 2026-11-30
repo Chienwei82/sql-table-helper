@@ -198,6 +198,7 @@ uv run mssql-manager-tui   # launch the TUI (quit: ctrl+q)
 | `ctrl+z` | table | **undo** the last staging action |
 | `ctrl+c` / `ctrl+v` | table | copy the cell / row / column / selection · paste a block |
 | `ctrl+s` | table | **commit** every staged change (behind the confirmation) |
+| `ctrl+r` | table | **review** the staged changes — one line per row and column Apply will touch |
 | `ctrl+p` | anywhere | command palette (everything the screen offers, incl. the keys below) |
 | `f2` / `f3` | table | inspector panel / **SQL panel** (via palette or these keys) |
 | `v` / `y` | table | cycle the SQL rendering (parameterized → literal → script) / copy the SQL |
@@ -593,8 +594,9 @@ catch the failures that actually happen there. Exact counts and coverage live in
 
 Stated plainly, because a list of them is more useful than a claim of completeness:
 
-- **Selection is keyboard-only.** `shift+arrows` works; mouse-drag selection is not wired
-  into the grid, so `ctrl+c` with the *selection* scope needs the keyboard.
+- **Mouse selection is drag-only within the grid.** Click-drag selects a rectangle; the
+  drag ends at the grid's edge (the pointer leaving the grid stops the selection there,
+  as in most terminals). `shift+arrows` remains the precise, keyboard-only alternative.
 - **CSV export does not neutralise spreadsheet formula injection.** A cell whose text
   starts with `=`, `+`, `-` or `@` is written verbatim, and the export deliberately adds
   a UTF-8 BOM so Excel opens it as UTF-8 — so a row sourced from an untrusted upstream

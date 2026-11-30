@@ -208,6 +208,7 @@ uv run mssql-manager-tui   # iniciar la TUI (salir: ctrl+q)
 | `ctrl+z` | tabla | **deshacer** la última acción de preparación |
 | `ctrl+c` / `ctrl+v` | tabla | copiar la celda / fila / columna / selección · pegar un bloque |
 | `ctrl+s` | tabla | **confirmar** todos los cambios preparados (tras la confirmación) |
+| `ctrl+r` | tabla | **revisar** los cambios preparados — una línea por fila y columna que tocará Apply |
 | `ctrl+p` | en cualquier sitio | paleta de comandos (todo lo que ofrece la pantalla, incl. las teclas de abajo) |
 | `f2` / `f3` | tabla | panel del inspector / **panel SQL** (vía paleta o estas teclas) |
 | `v` / `y` | tabla | alternar el renderizado del SQL (parametrizado → literal → script) / copiar el SQL |
@@ -621,9 +622,10 @@ cifras exactas y la cobertura están en [PROGRESS.md](PROGRESS.md).
  Dichas con franqueza, porque una lista de ellas es más útil que una afirmación de
 completitud:
 
-- **La selección es solo con teclado.** `shift`+flechas funciona; la selección arrastrando
-  con el ratón no está conectada a la rejilla, así que `ctrl+c` con el alcance *selección*
-  necesita el teclado.
+- **La selección con ratón es solo por arrastre dentro de la rejilla.** Arrastrar con clic
+  selecciona un rectángulo; el arrastre termina en el borde de la rejilla (el puntero
+  saliendo de la rejilla detiene la selección ahí, como en la mayoría de terminales).
+  `shift`+flechas sigue siendo la alternativa precisa, solo con teclado.
 - **La exportación CSV no neutraliza la inyección de fórmulas en hojas de cálculo.**
   Una celda cuyo texto empieza por `=`, `+`, `-` o `@` se escribe tal cual, y la
   exportación añade a propósito un BOM UTF-8 para que Excel la abra como UTF-8; así, una

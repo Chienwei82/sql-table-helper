@@ -56,7 +56,9 @@ __all__ = [
     "ChangeService",
     "IdentityInsertWarning",
     "MappedError",
+    "StagedChangeSummary",
     "map_database_error",
+    "summarize_changes",
 ]
 
 #: Shown before an ``IDENTITY_INSERT`` Apply, where the user must confirm (S-3).
@@ -674,3 +676,53 @@ class ChangeService:
             f"Cannot {action} {row_label(conflict.row_key)}: {conflict.reason}. "
             f"Somebody else changed it — refresh the table and stage the {action} again."
         )
+
+
+@dataclass(frozen=True, slots=True)
+class StagedChangeSummary:
+    """The staged buffer as plain data, for the review screen (FR-7.2).
+
+    A decision over plain values, not a widget: the review dialog renders *this*, so
+    what the dialog lists and what Apply would run cannot disagree.
+    """
+
+    total: int
+    updates: int
+    inserts: int
+    deletes: int
+    #: One line per change, in staging order: ``UPDATE row Code='DE' — Name, Population``.
+    lines: tuple[str, ...]
+
+    @property
+    def is_empty(self) -> bool:
+        return self.total == 0
+
+
+def summarize_changes(changes: Sequence[PendingChange]) -> StagedChangeSummary:
+    """Count and describe a staged buffer, one line per change, in staging order.
+
+    The line names the kind, the row (via the domain's ``row_label``) and — for an
+    UPDATE — exactly which columns the statement will write, which is the question a
+    reviewer actually has. INSERTs list the written columns; DELETEs have none.
+    """
+    updates = inserts = deletes = 0
+    lines: list[str] = []
+    for change in changes:
+        if change.kind is ChangeKind.UPDATE:
+            updates += 1
+            columns = ", ".join(change.changed_columns)
+            lines.append(f"UPDATE row {row_label(change.key)} — {columns}")
+        elif change.kind is ChangeKind.INSERT:
+            inserts += 1
+            written = ", ".join(change.after) if change.after else ""
+            lines.append(f"INSERT {row_label(change.key)} — {written}")
+        else:
+            deletes += 1
+            lines.append(f"DELETE row {row_label(change.key)}")
+    return StagedChangeSummary(
+        total=len(changes),
+        updates=updates,
+        inserts=inserts,
+        deletes=deletes,
+        lines=tuple(lines),
+    )
