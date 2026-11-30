@@ -5,13 +5,15 @@
 A Python 3.14 terminal (TUI) application for **viewing and editing rows of database tables
 that have no CRUD UI** — status codes, type lists, parameter tables, feature flags. It
 stages edits in memory, shows the exact SQL they will run (parameterized and copy-ready
-literal), and applies them in a single transaction. First target DBMS: Microsoft SQL Server.
+literal), and applies them in a single transaction. Ships with providers for Microsoft SQL
+Server (pyodbc) and PostgreSQL (psycopg).
 
 **English** · [Español](README.es.md)
 
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![TUI](https://img.shields.io/badge/TUI-Textual-2b6cb0.svg)](https://textual.textualize.io/)
 [![DBMS: SQL Server](https://img.shields.io/badge/DBMS-SQL%20Server-CC2929.svg)](https://learn.microsoft.com/sql/sql-server/)
+[![DBMS: PostgreSQL](https://img.shields.io/badge/DBMS-PostgreSQL-336791.svg)](https://www.postgresql.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![status: beta](https://img.shields.io/badge/status-beta-orange.svg)](PROGRESS.md)
 
@@ -600,11 +602,12 @@ Stated plainly, because a list of them is more useful than a claim of completene
 - **The single-file build is not CI-verified.** PyInstaller output is platform-specific
   and the test suite does not cover it. It also does not bundle unixODBC or the Microsoft
   ODBC driver — those must be installed on the target machine.
-- **One DBMS.** SQL Server. The seams for others are real and documented
-  ([docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md)) — SQL text, `LIKE` escaping and
-  driver-error classification all sit on `SqlDialect` rather than in `services/` — but no
-  second provider has been written against them, so treat that guide as a design, not as a
-  proven recipe.
+- **PostgreSQL has no rowversion and no IDENTITY_INSERT.** The `mssql` provider's
+  optimistic concurrency uses a rowversion column when present; on PostgreSQL every
+  UPDATE/DELETE falls back to comparing the original values (the same guarantee, one
+  extra predicate per column). Writing an explicit identity value — the mssql
+  `IDENTITY_INSERT` opt-in — has no PostgreSQL equivalent here: `GENERATED ALWAYS AS
+  IDENTITY` columns reject explicit values, `BY DEFAULT` ones accept them.
 - **The audit log is a local file.** It is append-only by convention only — anybody with
   write access to the config directory can edit it. It is a record of what the tool did,
   not a compliance system.

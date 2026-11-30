@@ -6,13 +6,15 @@ Una aplicación de terminal (TUI) en Python 3.14 para **ver y editar filas de ta
 de datos que no tienen interfaz CRUD**: códigos de estado, listas de tipos, tablas de
 parámetros, *feature flags*. Prepara las ediciones en memoria, muestra el SQL exacto que
 se ejecutará (parametrizado y también como literal listo para copiar) y las aplica en una
-única transacción. Primer DBMS objetivo: Microsoft SQL Server.
+única transacción. Incluye proveedores para Microsoft SQL Server (pyodbc) y PostgreSQL
+(psycopg).
 
 [English](README.md) · **Español**
 
 [![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![TUI](https://img.shields.io/badge/TUI-Textual-2b6cb0.svg)](https://textual.textualize.io/)
 [![DBMS: SQL Server](https://img.shields.io/badge/DBMS-SQL%20Server-CC2929.svg)](https://learn.microsoft.com/sql/sql-server/)
+[![DBMS: PostgreSQL](https://img.shields.io/badge/DBMS-PostgreSQL-336791.svg)](https://www.postgresql.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![status: beta](https://img.shields.io/badge/status-beta-orange.svg)](PROGRESS.md)
 
@@ -630,10 +632,12 @@ completitud:
 - **La compilación de un solo archivo no está verificada en CI.** La salida de PyInstaller
   es específica de cada plataforma y la suite de pruebas no la cubre. Tampoco incluye
   unixODBC ni el driver ODBC de Microsoft — hay que instalarlos en la máquina de destino.
-- **Un solo DBMS.** SQL Server. Las costuras para otros están reales y documentadas
-  ([docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md)), pero no se ha escrito ningún
-  segundo proveedor contra ellas, así que trata esa guía como un diseño, no como una receta
-  probada.
+- **PostgreSQL no tiene rowversion ni IDENTITY_INSERT.** La concurrencia optimista del
+  proveedor `mssql` usa una columna rowversion cuando existe; en PostgreSQL cada
+  UPDATE/DELETE recurre a comparar los valores originales (la misma garantía, un
+  predicado extra por columna). Escribir un valor de identity explícito —el opt-in
+  `IDENTITY_INSERT` de mssql— no tiene equivalente aquí: las columnas
+  `GENERATED ALWAYS AS IDENTITY` rechazan valores explícitos, las `BY DEFAULT` los aceptan.
 - **El registro de auditoría es un archivo local.** Es de solo anexado por convención
   únicamente — cualquiera con acceso de escritura al directorio de configuración puede
   editarlo. Es un registro de lo que hizo la herramienta, no un sistema de cumplimiento.

@@ -49,10 +49,19 @@ def test_builtin_mssql_provider_is_available_lazily() -> None:
     assert provider.capabilities.supports_integrated_auth
 
 
+def test_builtin_postgres_provider_is_available_lazily() -> None:
+    """The second DBMS ships with the app; psycopg itself stays an optional extra."""
+    provider = get_provider("postgres")
+    assert provider.name == "postgres"
+    assert "postgres" in available_providers()
+    assert not provider.capabilities.supports_rowversion
+    assert provider.capabilities.supports_schemas
+
+
 def test_unknown_builtin_still_raises_when_registry_is_empty() -> None:
-    # ``mssql`` is a built-in, so it is always listed as available even when the
-    # registry itself is empty — the unknown name still raises.
-    with pytest.raises(UnknownProviderError, match=r"available: mssql"):
+    # ``mssql`` and ``postgres`` are built-ins, so they are always listed as available
+    # even when the registry itself is empty — the unknown name still raises.
+    with pytest.raises(UnknownProviderError, match=r"available: mssql, postgres"):
         get_provider("not-a-provider")
 
 

@@ -9,6 +9,28 @@ Legend: ✅ done · 🔶 partial · ⛔ not started · 🚧 in progress
 
 ## Current state
 
+**Roadmap round 2026-11-30 (branches `feat/reliability-round` → `feat/roadmap-b-c-d-e`):
+Pistas B and C are done; D and E are next.**
+
+- **B — release & CI infrastructure.** The five gates run on Ubuntu, macOS and Windows
+  (the clipboard tests inject their tool lookup; the two POSIX file-mode tests skip
+  themselves on win32; the SVG snapshots run on Linux only because they bake in font
+  rendering). A nightly workflow runs the live suite against the same compose stack a
+  developer uses. `publish.yml` publishes to PyPI from `v*` tags via trusted publishing,
+  and `CHANGELOG.md` (Keep a Changelog) carries the 1.0.0 notes.
+- **C — the PostgreSQL provider**, the second `DatabaseProvider` and the proof that
+  `docs/ADDING_A_PROVIDER.md` is a recipe rather than a design:
+  `providers/postgres/` = dialect (`%s` placeholders, `"` quoting, backslash LIKE
+  escaping, `INSERT … ON CONFLICT` upsert, `RETURNING`), connection (psycopg behind the
+  `postgres` extra, lazy import, single worker thread, autocommit), metadata
+  (`pg_catalog`/`information_schema` queries + pure mappers — identity columns,
+  generated columns, FK/trigger/check introspection) and provider (the shared
+  `sqlgen` pipeline: one-transaction Apply, 0-row conflict detection, rollback).
+  37 new tests (dialect + provider with a fake psycopg + registry); the profile
+  editor's Provider field already accepted `postgres`, so no UI change was needed.
+  Known gaps documented in the README: no rowversion (compare-all concurrency) and no
+  IDENTITY_INSERT equivalent.
+
 **Milestone 8 complete** — hardening & release: the safety layer (per-profile read-only
 defaulting ON for production, the environment badge, the Apply confirmation with counts
 and affected tables, the typed production word, the local audit log), robustness for
@@ -165,10 +187,10 @@ what the code does, and two defects the gap was hiding:
 | `ruff format --check .` | ✅ 165 files already formatted |
 | `mypy` (strict, `src` + `tests`) | ✅ no issues in 147 source files |
 | `lint-imports` (layering contract) | ✅ 1 kept, 0 broken |
-| `pytest` | ✅ **1149 passed, 86 skipped** (the skips are the live suite) + 24 snapshots |
+| `pytest` | ✅ **1179 passed, 86 skipped** (the skips are the live suite) + 24 snapshots |
 | live suite (SQL Server 2022) | ✅ 81 passed on the previous round — not re-run against a container this round |
 | `uv build` | ✅ sdist + wheel; the wheel installs and both entry points run (previous round) |
-| Coverage | **88%** (statements + branches), re-measured this round |
+| Coverage | **88%** (statements + branches), measured on the Pista A round |
 
 The coverage is deliberately uneven, and the gaps are the honest part of the picture:
 `services/`, `domain/`, `storage/` and `providers/` sit in the high 80s/90s because that is
