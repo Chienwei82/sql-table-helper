@@ -135,6 +135,9 @@ source .venv/bin/activate                # Windows: .venv\Scripts\activate
 uv pip install -e .                      # runtime only
 uv pip install -e . --group dev          # + pytest, ruff, mypy, import-linter
 uv pip install -e ".[clipboard]"         # + the better clipboard backend
+uv pip install -e ".[postgres]"          # + the PostgreSQL provider (psycopg)
+uv pip install -e ".[mssql-alt]"         # + the mssql-python driver (no ODBC manager)
+uv pip install -e ".[excel]"             # + .xlsx import (openpyxl)
 mssql-manager-tui                      # or the short alias: stm
 ```
 
@@ -614,9 +617,12 @@ Stated plainly, because a list of them is more useful than a claim of completene
 - **The keybinding drift check covers the built-in screens.** A key rebound by a user is
   validated, not verified against the widgets, so a custom binding can still shadow a
   built-in one.
-- **Excel `.xlsx` import is not supported.** CSV and JSON file import are, through the
-  same parser and preview as a clipboard paste. `.xlsx` itself is not read — CSV exported
-  from Excel works.
+- **Excel `.xlsx` import reads the first worksheet only, and needs the `excel` extra.**
+  CSV, TSV and JSON file import work out of the box, through the same parser and preview
+  as a clipboard paste. `.xlsx` is read with `openpyxl` (`pip install
+  'mssql-manager-tui[excel]'`) and its **first** sheet is fed through the same TSV
+  parser — a workbook is a container of sheets, and the first one is what Excel shows on
+  open. Without the extra, the import fails with a message naming it.
 - **The rename migration is a copy, not a move, and secrets are not migrated.** An existing
   `~/.config/mssql-manager-tui` directory is copied forward to `mssql-manager-tui` on
   first start — only to fill gaps, a file that already exists under the new name wins — but

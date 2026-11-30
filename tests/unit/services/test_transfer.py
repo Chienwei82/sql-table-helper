@@ -146,3 +146,68 @@ def test_a_json_file_parses_into_objects(tmp_path: Path) -> None:
     assert block.kind.value == "json"
     assert block.header == ("Code", "Name")
     assert block.rows[0] == ("DE", "Germany")
+
+
+# -- .xlsx (the optional excel extra) -------------------------------------------
+
+
+def _write_workbook(path: Path) -> Path:
+    """A one-sheet workbook: a header row plus two data rows, like an Excel export."""
+    import openpyxl  # type: ignore[import-untyped]
+
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["Code", "Name", "Population"])
+    sheet.append(["DE", "Germany", 83_000_000])
+    sheet.append(["FR", "France", None])
+    workbook.save(path)
+    workbook.close()
+    return path
+
+
+def test_suffix_format_knows_xlsx() -> None:
+    assert suffix_format(Path("rows.xlsx")) == "xlsx"
+
+
+def test_an_xlsx_file_parses_like_a_paste(tmp_path: Path) -> None:
+    """The first sheet becomes the same block a TSV paste would produce."""
+    path = _write_workbook(tmp_path / "rows.xlsx")
+    block = read_block(path, known_columns=COLUMNS)
+    assert block.header == ("Code", "Name", "Population")
+    # ``rows`` keeps the header row; data_rows() is what a plan consumes.
+    assert block.data_rows()[0] == ("DE", "Germany", "83000000")
+    # An empty cell is the empty string, exactly as a copy-paste out of Excel.
+    assert block.data_rows()[1] == ("FR", "France", "")
+
+
+def test_an_xlsx_plan_matches_the_same_tsv_paste(tmp_path: Path) -> None:
+    """A file and a clipboard paste are reviewed through the same plan (FR-4.6)."""
+    path = _write_workbook(tmp_path / "rows.xlsx")
+    from_file = read_block(path, known_columns=COLUMNS)
+    from_paste = read_block(
+        write_text(
+            tmp_path / "rows.tsv",
+            "Code\tName\tPopulation\nDE\tGermany\t83000000\nFR\tFrance\t\n",
+        ),
+        known_columns=COLUMNS,
+    )
+    target = PasteTarget(table=COUNTRY, columns=COUNTRY.columns, rows=ROWS)
+    plan_file = plan_paste(target, from_file)
+    plan_paste_text = plan_paste(target, from_paste)
+    assert plan_file.mode is plan_paste_text.mode
+    assert plan_file.summary() == plan_paste_text.summary()
+    assert plan_file.ok
+
+
+def test_a_missing_excel_extra_names_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No openpyxl → a TransferError naming the extra, never an ImportError."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "openpyxl", None)
+    path = tmp_path / "rows.xlsx"
+    path.write_bytes(b"not really a workbook")
+    with pytest.raises(TransferError, match="excel"):
+        read_block(path)

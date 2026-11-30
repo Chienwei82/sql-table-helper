@@ -30,6 +30,14 @@ Pistas B and C are done; D and E are next.**
   editor's Provider field already accepted `postgres`, so no UI change was needed.
   Known gaps documented in the README: no rowversion (compare-all concurrency) and no
   IDENTITY_INSERT equivalent.
+- **D — the driver/auth/import round.** The mssql provider takes a per-profile driver
+  backend (`pyodbc` default, `mssql-python` via the new `mssql-alt` extra — the same
+  connection string and DB-API, `setautocommit(True)` for the DDBC driver, `.sqlstate`
+  read from the exception when the driver exposes it). `AuthMode.ENTRA` renders
+  `authentication=ActiveDirectoryPassword` with username+password (keyring-backed like
+  SQL auth). `.xlsx` import reads the first worksheet through openpyxl (new `excel`
+  extra, lazy import, `TransferError` naming the extra when absent) and feeds the same
+  TSV parser — a file and a paste produce the same plan. 16 new tests.
 
 **Milestone 8 complete** — hardening & release: the safety layer (per-profile read-only
 defaulting ON for production, the environment badge, the Apply confirmation with counts
@@ -187,7 +195,7 @@ what the code does, and two defects the gap was hiding:
 | `ruff format --check .` | ✅ 165 files already formatted |
 | `mypy` (strict, `src` + `tests`) | ✅ no issues in 147 source files |
 | `lint-imports` (layering contract) | ✅ 1 kept, 0 broken |
-| `pytest` | ✅ **1179 passed, 86 skipped** (the skips are the live suite) + 24 snapshots |
+| `pytest` | ✅ **1190 passed, 86 skipped** (the skips are the live suite) + 24 snapshots |
 | live suite (SQL Server 2022) | ✅ 81 passed on the previous round — not re-run against a container this round |
 | `uv build` | ✅ sdist + wheel; the wheel installs and both entry points run (previous round) |
 | Coverage | **88%** (statements + branches), measured on the Pista A round |

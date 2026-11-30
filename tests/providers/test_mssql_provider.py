@@ -329,7 +329,9 @@ async def test_connect_enables_autocommit(
     leaks its transaction instead of unwinding, so the next statement sees stale locks.
     """
     module = FakePyodbc()
-    monkeypatch.setattr("mssql_manager_tui.providers.mssql.provider.import_pyodbc", lambda: module)
+    monkeypatch.setattr(
+        "mssql_manager_tui.providers.mssql.provider.import_driver", lambda backend: module
+    )
 
     await MssqlProvider().connect(profile, "pw")
 

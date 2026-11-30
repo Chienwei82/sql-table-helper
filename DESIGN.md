@@ -788,7 +788,7 @@ dependencies = [
 
 [project.optional-dependencies]
 clipboard = ["pyperclip>=1.9"]     # optional system-clipboard read fallback
-mssql-alt = ["mssql-python>=1.15"] # optional alternative driver (future, OQ-1)
+mssql-alt = ["mssql-python>=1.19"] # optional alternative driver (implemented, OQ-1)
 
 [project.scripts]
 mssql-manager-tui = "mssql_manager_tui.cli:main"

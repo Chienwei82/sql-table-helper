@@ -142,6 +142,9 @@ source .venv/bin/activate                # Windows: .venv\Scripts\activate
 uv pip install -e .                      # solo dependencias de ejecución
 uv pip install -e . --group dev          # + pytest, ruff, mypy, import-linter
 uv pip install -e ".[clipboard]"         # + el mejor backend de portapapeles
+uv pip install -e ".[postgres]"          # + el proveedor PostgreSQL (psycopg)
+uv pip install -e ".[mssql-alt]"         # + el driver mssql-python (sin gestor ODBC)
+uv pip install -e ".[excel]"             # + importación .xlsx (openpyxl)
 mssql-manager-tui                    # o el alias corto: stm
 ```
 
@@ -644,9 +647,12 @@ completitud:
 - **La comprobación de deriva de atajos cubre las pantallas integradas.** Un atajo
   reasignado por el usuario se valida, pero no se contrasta con los widgets, así que un
   atajo personalizado todavía puede ocultar uno integrado.
-- **No se admite la importación de `.xlsx` de Excel.** Sí la importación de archivos CSV y
-  JSON, a través del mismo analizador y vista previa que un pegado desde el portapapeles.
-  El `.xlsx` en sí no se lee — el CSV exportado desde Excel funciona.
+- **La importación de `.xlsx` de Excel lee solo la primera hoja y necesita el extra `excel`.**
+  Sí la importación de archivos CSV, TSV y JSON, a través del mismo analizador y vista
+  previa que un pegado desde el portapapeles. El `.xlsx` se lee con `openpyxl`
+  (`pip install 'mssql-manager-tui[excel]'`) y su **primera** hoja se pasa por el mismo
+  analizador TSV — un libro es un contenedor de hojas, y la primera es la que Excel muestra
+  al abrir. Sin el extra, la importación falla con un mensaje que lo indica.
 - **La migración del cambio de nombre es una copia, no un movimiento, y las contraseñas no
   se migran.** Un directorio `~/.config/mssql-manager-tui` existente se copia al nuevo
   `mssql-manager-tui` en el primer arranque — solo para rellenar huecos: un archivo que ya

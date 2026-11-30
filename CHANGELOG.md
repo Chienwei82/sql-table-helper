@@ -16,10 +16,12 @@ transaction.
 
 ### Added
 
-- Connections: profile management (add/edit/duplicate/delete/test), SQL and integrated
-  authentication, secrets in the OS keyring (never in `profiles.toml`), database
-  picker, and a `DEV`/`TEST`/`STG`/`PROD` environment badge that cannot disagree with
-  the write gate.
+- Connections: profile management (add/edit/duplicate/delete/test), SQL, integrated and
+  Microsoft Entra ID password authentication, secrets in the OS keyring (never in
+  `profiles.toml`), database picker, and a `DEV`/`TEST`/`STG`/`PROD` environment badge
+  that cannot disagree with the write gate. The mssql provider takes a per-profile
+  driver backend: `pyodbc` (default) or `mssql-python` (the `mssql-alt` extra, no system
+  driver manager).
 - Table browser: paged, sortable, filterable grid (keyset paging on deep pages),
   read-only posture for production profiles and views, and row identity via PK or a
   single-column UNIQUE — keyless tables are read-only by default.
@@ -27,6 +29,9 @@ transaction.
   (UPDATE/INSERT split, per-cell errors, all-or-nothing staging), staged-changes SQL
   panel, optimistic concurrency (rowversion or compare-all-originals), Apply in one
   transaction with rollback and per-row conflict reporting.
+- Import/export: CSV, TSV, JSON and `.xlsx` (first worksheet, `excel` extra) import
+  through the same parser and preview as a clipboard paste; export writes the same
+  encoding the clipboard uses.
 - SQL generation for copying: SELECT/INSERT/UPDATE/MERGE scripts for rows, filters and
   whole tables, wrapped in a transaction envelope.
 - Safety: typed-word confirmation for production Apply, delete confirmation above a

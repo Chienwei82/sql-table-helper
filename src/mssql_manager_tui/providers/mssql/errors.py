@@ -79,17 +79,23 @@ def sanitize_driver_message(message: str) -> str:
 
 
 def _parts(exc: BaseException) -> tuple[str | None, int | None, str]:
-    """Extract ``(sqlstate, vendor_code, message)`` from a pyodbc error's args tuple.
+    """Extract ``(sqlstate, vendor_code, message)`` from a driver error's args tuple.
 
     pyodbc puts the SQLSTATE in ``args[0]`` and the full driver text in ``args[1]`` — the
     vendor number is only *inside* that text, as in ``... (18456) (SQLDriverConnect)``.
     Taking ``args[1]`` as the vendor number therefore never fires, and a failed login came
     back as an opaque ``ProviderError: InterfaceError: 28000`` instead of ``AuthError``.
     So the vendor code and the repeated SQLSTATE prefix are parsed out of the message.
+
+    mssql-python (1.19+) exposes the SQLSTATE as a first-class ``sqlstate`` attribute on
+    the exception, which is checked first — a structured signal beats parsing text.
     """
     args: Sequence[object] = getattr(exc, "args", ())
     sqlstate: str | None = None
-    if args and isinstance(args[0], str):
+    attribute = getattr(exc, "sqlstate", None)
+    if isinstance(attribute, str) and attribute:
+        sqlstate = attribute
+    elif args and isinstance(args[0], str):
         sqlstate = args[0]
     message = sanitize_driver_message(
         args[2]
