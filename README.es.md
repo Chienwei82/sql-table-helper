@@ -125,9 +125,9 @@ Requiere Python 3.14. Para conectarte también necesitas un **gestor de drivers 
 intercepta con una CA privada hace fallar `uv sync` de un modo que `pip` no tendría.
 Consulta [docs/CORPORATE_PROXY.md](docs/CORPORATE_PROXY.md) y la vía con `uv pip` de abajo.
 
-> El paquete **aún no está publicado en PyPI**, así que la línea `uv tool install
-> mssql-manager-tui` que antes estaba aquí no funciona. Instala desde una copia del
-> repositorio, o genera un wheel con `uv build` e instala el resultado.
+> Instala desde PyPI con `uv tool install mssql-manager-tui` (las versiones se publican
+> desde tags `v*` — véase [CHANGELOG.md](CHANGELOG.md)), o desde una copia del repositorio
+> con `uv tool install .`.
 
 ### Instalar con `uv pip` en lugar de `uv sync`
 

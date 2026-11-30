@@ -5,6 +5,7 @@ identifying who wrote where and what SQL, and *no* record ever contains a creden
 """
 
 import os
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -135,6 +136,7 @@ def test_the_credential_guard_still_catches_a_leaked_connection_string(tmp_path:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes (0600/0700)")
 def test_the_log_is_never_world_readable_even_while_being_written(tmp_path: Path) -> None:
     """``chmod`` after the write left a window; the mode is now set at creation.
 

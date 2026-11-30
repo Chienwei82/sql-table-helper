@@ -118,9 +118,9 @@ Requires Python 3.14. To connect you also need an **ODBC driver manager** and th
 private CA fails `uv sync` in a way `pip` would not. See
 [docs/CORPORATE_PROXY.md](docs/CORPORATE_PROXY.md), and the `uv pip` route below.
 
-> The package is **not published on PyPI yet**, so the `uv tool install
-> mssql-manager-tui` line that used to sit here does not work. Install from a
-> checkout, or build a wheel with `uv build` and install the result.
+> Install from PyPI with `uv tool install mssql-manager-tui` (releases are published
+> from `v*` tags — see [CHANGELOG.md](CHANGELOG.md)), or from a checkout with
+> `uv tool install .`.
 
 ### Installing with `uv pip` instead of `uv sync`
 
