@@ -18,6 +18,7 @@ from mssql_manager_tui.storage.audit import (
     AuditLogError,
     assert_no_credentials,
 )
+from tests.conftest import posix_modes
 
 
 def make_entry(**overrides: object) -> AuditEntry:
@@ -216,6 +217,7 @@ def test_a_corrupt_line_does_not_hide_the_other_records(tmp_path: Path) -> None:
     assert [entry.table for entry in log.entries()] == ["dbo.Good", "dbo.AlsoGood"]
 
 
+@posix_modes
 def test_the_file_is_owner_only(tmp_path: Path) -> None:
     path = tmp_path / "audit.jsonl"
     AuditLog(path=path).record(make_entry())

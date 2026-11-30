@@ -56,6 +56,20 @@ Pistas B and C are done; D and E are next.**
   gained `review_changes` (the drift test enforces the docs follow).
 
 
+**Then the CI matrix turned out to be red on Windows — and it had never been green.** B's
+note claimed "the clipboard tests inject their tool lookup; the two POSIX file-mode tests
+skip themselves on win32". Neither was true. Five `tests/tui/test_clipboard.py` tests
+failed because **`clip.exe` exists on a Windows runner**: the copy really landed in the
+runner's clipboard, `CopyOutcome` reported the platform backend, and the asserted OSC 52
+leg never ran — a test that passed on Linux only because no tool was installed there (and
+that quietly wrote to the host clipboard when one was). Three storage tests failed because
+Windows ignores `0600` and reports `0666`. Fixed by making the suite hermetic instead of
+lucky: an autouse fixture in `tests/tui/conftest.py` removes the native backends and
+pyperclip from the chain (the native ones are covered by `tests/unit/test_clipboard_io.py`
+with an injected runner), and the shared `posix_modes` marker in `tests/conftest.py` skips
+the mode assertions. The settings test was split, so its round-trip half still runs on
+Windows. Windows went from **8 failed** to green; Ubuntu was green before and after.
+
 **Milestone 8 complete** — hardening & release: the safety layer (per-profile read-only
 defaulting ON for production, the environment badge, the Apply confirmation with counts
 and affected tables, the typed production word, the local audit log), robustness for
@@ -212,7 +226,7 @@ what the code does, and two defects the gap was hiding:
 | `ruff format --check .` | ✅ 178 files already formatted |
 | `mypy` (strict, `src` + `tests`) | ✅ no issues in 159 source files |
 | `lint-imports` (layering contract) | ✅ 1 kept, 0 broken |
-| `pytest` | ✅ **1205 passed, 86 deselected** (the live suite) + 25 snapshots |
+| `pytest` | ✅ **1206 passed, 86 deselected** (the live suite) + 25 snapshots |
 | live suite (SQL Server 2022) | ✅ 81 passed on the previous round — not re-run against a container this round |
 | `uv build` | ✅ sdist + wheel; the wheel installs and both entry points run (previous round) |
 | Coverage | **88%** (statements + branches), measured on the interaction round |

@@ -26,6 +26,7 @@ from mssql_manager_tui.domain import (
     Trigger,
     UniqueConstraint,
 )
+from mssql_manager_tui.infra import clipboard as clipboard_infra
 from mssql_manager_tui.storage import (
     EphemeralSecretStore,
     ProfileStore,
@@ -249,6 +250,21 @@ SAMPLE_ROWS: dict[str, list[dict[str, object]]] = {
         {"Id": 2, "Body": "short", **{f"Attr{index}": None for index in range(10)}},
     ],
 }
+
+
+@pytest.fixture(autouse=True)
+def _no_native_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the *host's* clipboard out of the TUI suite, and the chain deterministic.
+
+    The copy chain is pyperclip → platform tool → OSC 52, and ``clip.exe`` exists on a
+    Windows runner: without this the copy really lands in the runner's clipboard, the
+    asserted OSC 52 leg never runs, and the test passes on Linux (no tool installed) while
+    failing on Windows. A developer with the ``clipboard`` extra installed would hit the
+    same thing. Nothing here exercises a native backend — those are covered by
+    ``tests/unit/test_clipboard_io.py`` with an injected runner.
+    """
+    monkeypatch.setattr(clipboard_infra.PlatformCopyTools, "COMMANDS", {})
+    monkeypatch.setattr(clipboard_infra, "_load_pyperclip", lambda: None)
 
 
 @pytest.fixture

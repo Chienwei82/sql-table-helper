@@ -3,8 +3,10 @@
 #
 # They are the same commands a developer runs locally, in the same order, so a green CI
 # means exactly what a green local run means — no extra flags that could hide a failure.
-# The suite is portable: the clipboard tests inject their tool lookup, and the two tests
-# asserting POSIX file modes skip themselves on Windows.
+# The suite is portable: the TUI tests stub the clipboard chain (OSC 52 is what they
+# assert — `clip.exe` exists on a Windows runner, so a real copy would land there), and
+# the tests asserting POSIX file modes carry the shared `posix_modes` marker, which skips
+# on Windows (NTFS ACLs protect the file instead of a mode).
 #
 # The live suite is intentionally absent here: it needs a real SQL Server and is
 # env-gated (tests/live/run-live.sh). The nightly-live workflow runs it against the

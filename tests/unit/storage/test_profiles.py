@@ -6,6 +6,7 @@ import pytest
 
 from mssql_manager_tui.domain import AuthMode, ConnectionOptions, ConnectionProfile
 from mssql_manager_tui.storage import ProfileError, ProfileStore
+from tests.conftest import posix_modes
 
 
 def _sql_profile() -> ConnectionProfile:
@@ -34,6 +35,7 @@ def test_round_trip(tmp_path: Path) -> None:
     assert store.get("local") == _sql_profile()
 
 
+@posix_modes
 def test_file_is_owner_only(tmp_path: Path) -> None:
     path = tmp_path / "profiles.toml"
     ProfileStore(path).upsert(_sql_profile())

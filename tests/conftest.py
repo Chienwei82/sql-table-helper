@@ -1,5 +1,6 @@
 """Shared fixtures: well-formed table metadata for tests."""
 
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -15,6 +16,13 @@ from mssql_manager_tui.domain import (
     TableKind,
     Trigger,
     UniqueConstraint,
+)
+
+#: A test of a POSIX permission bit (``0600``). Windows ignores file modes, so the same
+#: write produces ``0666`` there and the assertion would fail for a reason that is not a
+#: defect — the file is protected by NTFS ACLs instead. Skipped, not weakened.
+posix_modes = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file modes (0600) are not enforced on Windows"
 )
 
 # Country: single-column PK, UNIQUE name, CHECK, default, computed, rowversion.

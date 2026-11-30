@@ -12,6 +12,7 @@ from mssql_manager_tui.storage.settings import (
     SettingsError,
     SettingsStore,
 )
+from tests.conftest import posix_modes
 
 
 def test_absent_file_yields_defaults(tmp_path: Path) -> None:
@@ -24,15 +25,21 @@ def test_absent_file_yields_defaults(tmp_path: Path) -> None:
     assert settings.last_profile is None
 
 
-def test_save_load_round_trip_and_file_mode(tmp_path: Path) -> None:
-    """The file is written atomically, 0600, and reloads identically."""
+def test_save_load_round_trip(tmp_path: Path) -> None:
+    """The file reloads identically and no scratch file is left behind."""
     store = SettingsStore(tmp_path / "settings.toml")
     saved = Settings(theme="high-contrast", fetch_limit=250, last_profile="catalog-prod")
     store.save(saved)
     assert store.load() == saved
-    mode = stat.S_IMODE(os.stat(store.path).st_mode)
-    assert mode == 0o600
     assert not (tmp_path / "settings.toml.tmp").exists()
+
+
+@posix_modes
+def test_saved_file_is_owner_only(tmp_path: Path) -> None:
+    """0600 on the file that names the last profile (S-sec-2)."""
+    store = SettingsStore(tmp_path / "settings.toml")
+    store.save(Settings())
+    assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
 
 
 def test_unknown_keys_are_ignored_for_forward_compatibility(tmp_path: Path) -> None:
