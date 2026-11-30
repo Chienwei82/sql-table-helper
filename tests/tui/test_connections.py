@@ -313,3 +313,48 @@ async def test_profile_editor_labels_are_not_truncated(app_factory: AppFactory) 
 def widest_line(text: str) -> int:
     """Longest line of rendered text, in cells."""
     return max((len(line) for line in text.splitlines()), default=0)
+
+
+# -- startup profile (``--profile``, DESIGN §13.3) ------------------------------
+
+
+async def test_a_startup_profile_connects_without_the_list(
+    app_factory: AppFactory, seeded_profiles: ProfileStore
+) -> None:
+    """``--profile catalog`` lands on the table browser, connected — the flow ``enter``
+    would have driven, minus the key press the flag exists to save."""
+    app = app_factory(profiles=seeded_profiles, profile="catalog")
+    async with app.run_test(size=(110, 30)) as pilot:
+        for _ in range(4):
+            await pilot.pause()
+        assert isinstance(app.screen, TableBrowserScreen)
+        assert app.connection.is_connected
+        assert app.connection.session is not None
+        assert app.connection.session.profile_name == "catalog"
+
+
+async def test_a_startup_profile_without_a_default_database_opens_the_picker(
+    app_factory: AppFactory, seeded_profiles: ProfileStore
+) -> None:
+    """The shortcut must not shortcut safety either: the picker still asks (FR-1.4)."""
+    store = seeded_profiles
+    store.save_all((no_database_profile(),))
+    app = app_factory(profiles=store, profile="no-db")
+    async with app.run_test(size=(110, 30)) as pilot:
+        for _ in range(4):
+            await pilot.pause()
+        assert isinstance(app.screen, DatabasePickerScreen)
+
+
+async def test_an_unknown_startup_profile_is_reported_and_the_list_stays(
+    app_factory: AppFactory, seeded_profiles: ProfileStore
+) -> None:
+    """A bad preference warns on the status line and the app opens normally."""
+    app = app_factory(profiles=seeded_profiles, profile="nope")
+    async with app.run_test(size=(110, 30)) as pilot:
+        for _ in range(4):
+            await pilot.pause()
+        assert isinstance(app.screen, ConnectionsScreen)
+        assert not app.connection.is_connected
+        screen = active_screen(app, ConnectionsScreen)
+        assert "cannot start on profile" in screen.status.message

@@ -6,12 +6,14 @@ directly) and renders the state it exposes.
 """
 
 import dataclasses
+import logging
 import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Protocol, cast
 
 from ..domain.connection import AuthMode, ConnectionProfile, ConnectionResult, Environment
+from ..infra.logging import add_secret_mask
 from ..providers import ActiveConnection, DatabaseProvider, get_provider
 from ..storage import ProfileStore, SecretStore, default_secret_store
 
@@ -22,6 +24,11 @@ __all__ = [
     "duplicate_profile",
     "is_connection_lost",
 ]
+
+#: Session lifecycle events, as the diagnostic log records them (DESIGN §12). The
+#: messages already carry sanitized provider errors (S-sec-4); the log's
+#: RedactingFilter is the second, shape-blind line of defence on the way to disk.
+logger = logging.getLogger(f"{__package__}.connection")
 
 
 class ProviderFactory(Protocol):
@@ -181,8 +188,10 @@ class ConnectionService:
         except Exception as exc:
             self._state = ConnectionState.ERROR
             self._last_error = str(exc)
+            logger.warning("test connection to %s (%s) failed: %s", profile.host, profile.name, exc)
             raise
         else:
+            logger.info("tested profile %s against %s", profile.name, profile.host)
             return ConnectionResult(
                 server_version=str(info.get("server_version") or "unknown"),
                 server_name=str(info.get("server_name") or profile.host),
@@ -204,6 +213,7 @@ class ConnectionService:
         except Exception as exc:
             self._state = ConnectionState.ERROR
             self._last_error = str(exc)
+            logger.warning("connect to %s (%s) failed: %s", profile.host, profile.name, exc)
             raise
         else:
             self._provider = provider
@@ -217,6 +227,13 @@ class ConnectionService:
             )
             self._state = ConnectionState.CONNECTED
             self._last_error = None
+            logger.info(
+                "connected to %s (profile %s, environment %s, provider %s)",
+                self._session.label,
+                profile.name,
+                profile.environment.value,
+                profile.provider,
+            )
             return self._session
         finally:
             self._end_operation()
@@ -228,10 +245,12 @@ class ConnectionService:
         self._state = ConnectionState.DISCONNECTED
         if provider is None or conn is None:
             return
+        logger.info("disconnecting from %s", conn.database)
         try:
             await provider.disconnect(conn)
         except Exception as exc:  # a failed close must never block quit
             self._last_error = str(exc)
+            logger.warning("disconnect failed: %s", exc)
 
     def connection(self) -> ActiveConnection:
         """Return the active connection handle.
@@ -256,10 +275,17 @@ class ConnectionService:
     # -- internals ----------------------------------------------------------
 
     def _resolve_password(self, profile: ConnectionProfile) -> str | None:
-        """Look the password up in the secret store; integrated auth has none."""
+        """Look the password up in the secret store; integrated auth has none.
+
+        The resolved value is also registered with the log's literal mask, so even a
+        message that leaks it in no recognizable shape is redacted on the way to disk.
+        """
         if profile.auth is AuthMode.INTEGRATED:
             return None
-        return self._secrets.get(self._secret_ref(profile))
+        password = self._secrets.get(self._secret_ref(profile))
+        if password is not None:
+            add_secret_mask(password)
+        return password
 
     def _begin_operation(self) -> None:
         self._in_flight += 1

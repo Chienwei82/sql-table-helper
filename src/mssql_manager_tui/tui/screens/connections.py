@@ -220,6 +220,21 @@ class ConnectionsScreen(AppScreen):
             return
         self.connect_to(profile)
 
+    def connect_to_profile_name(self, name: str) -> None:
+        """Connect a profile by name — the ``--profile`` startup path (DESIGN §13.3).
+
+        Deliberately the same flow the ``enter`` key drives, so the database picker,
+        the safety posture and every error toast behave identically. An unknown name
+        is reported and the list left alone: an unusable preference must not stop
+        the app from starting.
+        """
+        try:
+            profile = self.connection.get_profile(name)
+        except Exception as exc:
+            self.report_warning(f"cannot start on profile {name!r}: {exc}")
+            return
+        self.connect_to(profile)
+
     def connect_to(self, profile: ConnectionProfile) -> None:
         """Connect, then open the database picker or the table browser.
 

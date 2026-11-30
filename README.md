@@ -207,7 +207,7 @@ uv run mssql-manager-tui   # launch the TUI (quit: ctrl+q)
 | `f5` | table | toggle read-only mode for this session |
 | `ctrl+t` | anywhere | cycle the theme (persisted in `settings.toml`) |
 | `esc` | anywhere | back one level |
-| `ctrl+q` | anywhere | quit (the connection is closed first) |
+| `ctrl+q` | anywhere | quit — asks first when changes are staged, then closes the connection |
 
 The footer only lists the CRUD path (edit / new / delete / undo / copy / paste /
 commit) — a footer that lists thirty keys teaches none of them. Everything else is
@@ -519,19 +519,28 @@ Connection: `localhost,1433`, user `sa`, password `MssqlManager!2022_Test`
 
 Running pyodbc on Linux additionally needs `unixODBC` and the Microsoft ODBC Driver 18.
 
-## `inspect` — verify introspection from the shell
+## `inspect` and `verify` — the shell, no TUI
 
-A temporary Milestone-2 command that prints the introspected metadata as Rich tables,
-so you can check the `sys.*` layer without launching the TUI:
+Two scriptable commands for the cases where the TUI is the wrong tool:
 
 ```bash
-uv run mssql-manager-tui inspect <profile> dbo.Region     # full metadata
+uv run mssql-manager-tui verify <profile>                 # health check: one "ok:" line, exit 0/1
+uv run mssql-manager-tui inspect <profile> dbo.Region     # full metadata as Rich tables
 uv run mssql-manager-tui inspect <profile> x --list       # tables + row counts
-uv run mssql-manager-tui inspect <profile> x --databases  # databases
+uv run mssql-manager-tui inspect <profile> x --databases   # databases
 ```
 
-It resolves the password from the keyring, prompting if needed. This command is expected
-to be reworked or dropped: the TUI inspector shows the same metadata interactively.
+`verify` connects with the stored profile, counts the reachable databases and the
+tables of the current one, prints `ok: server/db · N databases · M tables · K ms`
+and exits 0 — or prints `error:` to stderr and exits 1. It is the smoke check for
+scripts and CI gates. `inspect` prints the introspected metadata — the same catalog
+reader as the TUI inspector, in a pipe-friendly form.
+
+Both resolve the password from the keyring, prompting if needed (but a script has no
+prompt: store the secret first). The TUI path also gains two flags:
+`mssql-manager-tui --profile <name>` connects straight to a saved profile on
+startup, and `--debug` writes verbose diagnostics to a rotating, redacted log
+(`app.log`, in the platform log directory — never SQL values, never credentials).
 
 ## Layout
 
@@ -545,7 +554,7 @@ src/mssql_manager_tui/
   services/    the layer the TUI talks to: connection lifecycle, catalog reads, paging,
                staging, validation, safety policy, SQL preview, cell views, clipboard
   tui/         Textual app: screens/, widgets/, theme.py, keybindings.py, keymap.py
-  infra/       clipboard backends and error translation
+  infra/       clipboard backends, error translation, the redacting app log
 docs/          ARCHITECTURE.md, ADDING_A_PROVIDER.md, screenshots/ (generated SVGs)
 scripts/       build_standalone.py (optional single-file build)
 tests/
@@ -565,6 +574,7 @@ uv run pytest tests/unit -q      # fast: no terminal, no database
 uv run pytest --cov=mssql_manager_tui --cov-report=term-missing
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                      # strict, src + tests
+uv run lint-imports              # the layering, as an executable contract
 ```
 
 The layers are tested deliberately unevenly: the decisions (safety, staging, SQL
@@ -604,7 +614,6 @@ Stated plainly, because a list of them is more useful than a claim of completene
 - **Excel `.xlsx` import is not supported.** CSV and JSON file import are, through the
   same parser and preview as a clipboard paste. `.xlsx` itself is not read — CSV exported
   from Excel works.
-- **`inspect` is a temporary developer command** and will be reworked or dropped.
 - **The rename migration is a copy, not a move, and secrets are not migrated.** An existing
   `~/.config/mssql-manager-tui` directory is copied forward to `mssql-manager-tui` on
   first start — only to fill gaps, a file that already exists under the new name wins — but

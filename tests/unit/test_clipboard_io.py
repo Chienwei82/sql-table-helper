@@ -58,8 +58,15 @@ class RecordingOsc52:
 
 
 def tools(runner: CommandRunner, platform: str = "linux") -> NativeToolBackend:
-    """A platform backend whose commands never touch the filesystem."""
-    return NativeToolBackend(PlatformCopyTools(platform, runner=runner))
+    """A platform backend whose commands never touch the filesystem.
+
+    The availability check is injected too: the tests must not depend on the host
+    having ``wl-copy``/``xclip``/``xsel`` installed — a clean CI runner has none,
+    and a suite that only passes where they exist proves nothing.
+    """
+    return NativeToolBackend(
+        PlatformCopyTools(platform, runner=runner, which=lambda _: "/usr/bin/tool")
+    )
 
 
 # -- the OSC 52 sequence ----------------------------------------------------
@@ -165,6 +172,23 @@ def test_the_second_tool_is_used_when_the_first_is_missing() -> None:
     assert ok
     assert command.startswith("xclip")
     assert attempted  # it walked the list rather than giving up on the first entry
+
+
+def test_a_host_without_any_clipboard_tool_skips_them_all() -> None:
+    """A clean CI runner has none of wl-copy/xclip/xsel: skip, never call the runner.
+
+    This is the environment the suite runs in, so the skip is a *tested* behaviour
+    rather than an accident of whichever machine the tests happen to run on.
+    """
+    attempted: list[str] = []
+
+    def runner(argv: Sequence[str], stdin: str | None) -> bool:
+        attempted.append(argv[0])
+        return True
+
+    backend = NativeToolBackend(PlatformCopyTools("linux", runner=runner, which=lambda _: None))
+    assert backend.copy("x") == (False, "")
+    assert attempted == []
 
 
 # -- reading ----------------------------------------------------------------

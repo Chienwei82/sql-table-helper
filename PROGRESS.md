@@ -107,6 +107,45 @@ Gates on this round, run on the working tree: `ruff check` clean, `ruff format -
 2022 container, and the 24 regenerated SVG snapshots reviewed as *rendered text* (title,
 CRUD footer, "Commit changes …", help rows) before being accepted.
 
+**Then: the "reliability round"** — closing the gap between what the design promises and
+what the code does, and two defects the gap was hiding:
+
+- **Leaving was not always guarded (DESIGN §9.2 promised it was).** `escape` asked
+  before leaving a dirty table, but `ctrl+q` and the palette's "Connections" discarded
+  the staging buffer without a word — the one data-loss hole in a tool whose promise is
+  that staged work cannot vanish. Both now ask through the same `ConfirmScreen`
+  (`tests/tui/test_quit_guard.py`, five Pilot tests; three verified to fail without
+  the fix). The guard is structural: an app-level `_UnsavedWork` protocol asks every
+  screen it is about to discard, so a future screen with staging opts in by
+  implementing one method.
+- **The go-home defect the new test uncovered.** Textual's screen stack starts on its
+  own empty `_default` screen, and `action_go_home` popped "while more than one
+  remains" — past `ConnectionsScreen` and onto a blank screen. The route had never
+  been tested at all; popping now stops *at the connections screen*.
+- **The diagnostic log exists now** (`infra/logging.py`, DESIGN §8.2/§12 — promised
+  since M1, confirmed absent in the M8 review). A rotating `app.log` (1 MiB × 5,
+  `0600` at creation, `0700` directory), one `RedactingFilter` on the only handler:
+  pattern masking of `PWD=`/`password=`/`UID=`/`Trusted_Connection=` pairs *including
+  ODBC brace-quoted values* (the shape whose tail leaked in review round 2), plus a
+  literal mask for the live session's password applied first and shape-blind. The
+  logger namespace does not propagate to host handlers — redaction must not depend
+  on the surroundings — and an import-time `NullHandler` keeps raw stderr out of it.
+  Wiring: connect/disconnect/test lifecycle in `services/connection.py`, worker
+  failures in `AppScreen.run_task`. `--debug` raises the level; a broken log location
+  is a stderr warning, never a startup failure. Twelve unit tests plant known secrets
+  through every shape the messages can take (S-sec-3/4).
+- **The CLI closes DESIGN §13.3.** `--profile NAME` connects at startup through the
+  exact flow `enter` drives — unknown names warn and start normally (three Pilot
+  tests). `verify <profile>` is the scriptable smoke check: connect → one `ok:`
+  line → exit 0, or `error:` → exit 1. `inspect` is promoted from "temporary M2
+  command" to a documented, stable metadata dumper.
+- **Docs caught up with the code.** DESIGN §9.2's keybinding table (stale since M3:
+  `ctrl+k`, `q`) is replaced by a pointer to the F1 registry and its drift test;
+  §8.2/§12 marked implemented (with the decisions that shaped them); §13.3 rewritten
+  to the real CLI. Both READMEs: the `ctrl+q` row now says what it does, `lint-imports`
+  joins the gate list, the `inspect` "temporary" limitation is gone. AGENTS.md's
+  `infra/` row carries the log.
+
 | Milestone | Scope | Status |
 |---|---|---|
 | M1 | Project skeleton & quality gates | ✅ |
@@ -118,18 +157,18 @@ CRUD footer, "Commit changes …", help rows) before being accepted.
 | M7 | Clipboard | ✅ |
 | M8 | Hardening & release | ✅ |
 
-**Quality gates at the time of writing:**
+**Quality gates at the time of writing** (all five run on the working tree, not inherited):
 
 | Gate | Result |
 |---|---|
 | `ruff check .` | ✅ clean |
-| `ruff format --check .` | ✅ 162 files already formatted |
-| `mypy` (strict, `src` + `tests`) | ✅ no issues in 144 source files |
+| `ruff format --check .` | ✅ 165 files already formatted |
+| `mypy` (strict, `src` + `tests`) | ✅ no issues in 147 source files |
 | `lint-imports` (layering contract) | ✅ 1 kept, 0 broken |
-| `pytest` | ✅ **1124 passed, 86 skipped** (the skips are the live suite) |
-| live suite (SQL Server 2022) | ✅ **81 passed** against a real container — `tests/live/run-live.sh` |
-| `uv build` | ✅ sdist + wheel; the wheel installs and both entry points run |
-| Coverage | **87%** (statements + branches) |
+| `pytest` | ✅ **1149 passed, 86 skipped** (the skips are the live suite) + 24 snapshots |
+| live suite (SQL Server 2022) | ✅ 81 passed on the previous round — not re-run against a container this round |
+| `uv build` | ✅ sdist + wheel; the wheel installs and both entry points run (previous round) |
+| Coverage | **88%** (statements + branches), re-measured this round |
 
 The coverage is deliberately uneven, and the gaps are the honest part of the picture:
 `services/`, `domain/`, `storage/` and `providers/` sit in the high 80s/90s because that is
