@@ -158,6 +158,10 @@ class PlatformCopyTools:
     Several tools are listed per platform because "the clipboard command" is genuinely
     ambiguous: a Wayland session has ``wl-copy`` and not ``xclip``, an X11 session inside
     WSL has the reverse, and macOS only has ``pbcopy``.
+
+    Both the command runner *and* the availability check are injectable: a test must not
+    depend on the host having ``xclip`` installed (a clean CI runner has none of the
+    tools, and a test that only passes on a machine with them proves nothing).
     """
 
     COMMANDS: ClassVar[dict[str, tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]]] = {
@@ -170,9 +174,15 @@ class PlatformCopyTools:
         ),
     }
 
-    def __init__(self, platform: str, runner: CommandRunner = _run_command) -> None:
+    def __init__(
+        self,
+        platform: str,
+        runner: CommandRunner = _run_command,
+        which: Callable[[str], str | None] = shutil.which,
+    ) -> None:
         self._platform = platform
         self._runner = runner
+        self._which = which
 
     def pairs(self) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
         return self.COMMANDS.get(self._platform, ())
@@ -180,7 +190,7 @@ class PlatformCopyTools:
     def copy(self, text: str) -> tuple[bool, str]:
         """First working copy command; returns ``(ok, command)``."""
         for copy_argv, _ in self.pairs():
-            if shutil.which(copy_argv[0]) is None:
+            if self._which(copy_argv[0]) is None:
                 continue
             if self._runner(copy_argv, text):
                 return True, " ".join(copy_argv)
@@ -189,7 +199,7 @@ class PlatformCopyTools:
     def read(self) -> str | None:
         """Output of the first working read command, or ``None``."""
         for _, read_argv in self.pairs():
-            if shutil.which(read_argv[0]) is None:
+            if self._which(read_argv[0]) is None:
                 continue
             try:
                 result = subprocess.run(
