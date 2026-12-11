@@ -745,7 +745,9 @@ maturity/coverage, say so and we flip the default before M2.
 Principles:
 
 - **No live DB in the default test run** — CI is deterministic; live tests are opt-in via
-  env var (OQ-10) and run in a scheduled/nightly job with the docker-compose SQL Server.
+  env var (OQ-10) and run on demand against the docker-compose SQL Server. No scheduled
+  job runs them: a solo maintainer acts on a run they started, and a nightly job that
+  flakes on container start-up only teaches people to ignore red.
 - FakeProvider implements the full `DatabaseProvider` Protocol with in-memory tables,
   scripted failures (connection drop, constraint violation, 0-rowcount conflict) and records
   of begin/execute/commit/rollback calls — this is how Apply semantics are proven without a

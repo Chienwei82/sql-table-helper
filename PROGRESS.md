@@ -15,8 +15,12 @@ Pistas B and C are done; D and E are next.**
 - **B — release & CI infrastructure.** The five gates run on Ubuntu, macOS and Windows
   (the clipboard tests inject their tool lookup; the two POSIX file-mode tests skip
   themselves on win32; the SVG snapshots run on Linux only because they bake in font
-  rendering). A nightly workflow runs the live suite against the same compose stack a
-  developer uses. `publish.yml` publishes to PyPI from `v*` tags via trusted publishing,
+  rendering). `./tests/live/run-live.sh` runs the live suite against the same compose
+  stack a developer uses, on demand — the scheduled `nightly-live.yml` job was removed on
+  2026-12-11: it failed intermittently on a `docker compose up --wait` race with the
+  one-shot fixture container, and a solo maintainer gets more from a live run they
+  started than from a red badge nobody chose to trigger.
+  `publish.yml` publishes to PyPI from `v*` tags via trusted publishing,
   and `CHANGELOG.md` (Keep a Changelog) carries the 1.0.0 notes.
 - **C — the PostgreSQL provider**, the second `DatabaseProvider` and the proof that
   `docs/ADDING_A_PROVIDER.md` is a recipe rather than a design:
@@ -604,7 +608,8 @@ in-memory secret store: no database, no keyring, no touching the developer's con
 
 - ~~`tests/live/` has no `execute_changes` test~~ → **closed.** The nullable-unchanged-column
   case with `compare_original_values=True` — the P0 a fake cursor could not catch — is in
-  `tests/live/test_mssql_writes_live.py`, and the nightly workflow runs the suite.
+  `tests/live/test_mssql_writes_live.py`, and `./tests/live/run-live.sh` runs the suite
+  on demand (the scheduled nightly was removed on 2026-12-11).
 - ~~The live suite has not been executed against a real server~~ → **closed.** 81–86 live
   tests ran against SQL Server 2022 in a container (`./tests/live/run-live.sh`), and that
   run found seven defects; see the M2 note above and `memory-bank/liveMssqlFindings.md`.
@@ -624,7 +629,7 @@ in-memory secret store: no database, no keyring, no touching the developer's con
   records that this Textual version swaps `Theme` objects at runtime, not theme files.
 - ~~`infra/logging.py` is not written yet~~ → **closed** in the reliability round (A2).
 - ~~`import-linter` is not wired into CI yet~~ → **closed** in M8; it is the fifth gate in
-  `.github/workflows/ci.yml` and `nightly-live.yml` runs the suite it guards.
+  `.github/workflows/ci.yml`, running the same command a developer runs.
 - **`execute_changes` still talks to the driver directly.** The decisions inside it are
   pure and tested (`needs_identity_insert`, `is_concurrency_conflict`), but the
   transaction control flow is only reachable through a fake driver. An `ApplySession`

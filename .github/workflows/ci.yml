@@ -9,8 +9,8 @@
 # on Windows (NTFS ACLs protect the file instead of a mode).
 #
 # The live suite is intentionally absent here: it needs a real SQL Server and is
-# env-gated (tests/live/run-live.sh). The nightly-live workflow runs it against the
-# same compose stack a developer uses.
+# env-gated (tests/live/run-live.sh). Nothing schedules it — run it on demand against
+# the same compose stack a developer uses before touching the driver boundary.
 name: CI
 
 on:
