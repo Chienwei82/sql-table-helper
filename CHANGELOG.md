@@ -16,9 +16,8 @@ which does not contain any of it.
   rotating diagnostic log (`--debug`, `app.log`); `--profile NAME` connects at startup;
   `verify <profile>` is a scriptable smoke check, and `inspect` is a stable command rather
   than a developer aid.
-- Release engineering: the five quality gates run on Ubuntu, macOS and Windows, a nightly
-  workflow runs the live suite against a real SQL Server, and `v*` tags publish to PyPI
-  through trusted publishing.
+- Release engineering: the five quality gates run on Ubuntu, macOS and Windows, and `v*`
+  tags publish to PyPI through trusted publishing.
 - A second provider: `postgres` (psycopg behind the `postgres` extra) — dialect,
   connection, metadata and the shared Apply pipeline — which turns
   `docs/ADDING_A_PROVIDER.md` from a design into a proven recipe. No rowversion and no
@@ -32,6 +31,13 @@ which does not contain any of it.
   `shift+arrows` drives.
 - Documentation: the i18n decision (English-only v1, DESIGN §13.4) and the interaction
   round's limitations in both READMEs.
+
+### Removed
+
+- The scheduled nightly live workflow (`.github/workflows/nightly-live.yml`). It failed
+  intermittently on a `docker compose up --wait` race with the one-shot fixture container,
+  and a red run nobody chose to trigger teaches nothing. The live suite is unchanged and
+  still runs on demand against the same compose stack (`./tests/live/run-live.sh`).
 
 ### Fixed
 
